@@ -6,12 +6,7 @@
     {% for comment in comments %}
     <article class="comment" id="comment-{{ comment.id }}">
         <header class="comment-meta">
-            {% if comment.url %}
-            <strong><a href="{{ comment.url }}" rel="nofollow ugc noopener">{{ comment.author }}</a></strong>
-            <span class="comment-optional">{{ t.mentioned_this }}</span>
-            {% else %}
             <strong>{{ comment.author }}</strong>
-            {% endif %}
             <time>{{ comment.date }}</time>
         </header>
         <div class="comment-body">{{ comment.html | safe }}</div>
