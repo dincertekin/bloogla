@@ -217,6 +217,12 @@ impl TestSite {
         self.cookie = None;
     }
 
+    /// Send the next requests from this address, like a request Cloudflare
+    /// passes on (it comes from one of Cloudflare's servers).
+    pub fn connect_from(&mut self, ip: [u8; 4]) {
+        self.address = SocketAddr::from((ip, 50000));
+    }
+
     /// Publish a post from the editor and return its address (`/post/slug`).
     pub async fn publish(&mut self, title: &str, status: &str) -> String {
         let page = self

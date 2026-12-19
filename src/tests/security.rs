@@ -59,6 +59,77 @@ async fn a_forged_forwarded_for_cannot_dodge_the_login_limit() {
     );
 }
 
+#[test]
+fn cloudflare_s_header_is_believed_only_from_cloudflare() {
+    let mut headers = HeaderMap::new();
+    headers.insert("cf-connecting-ip", HeaderValue::from_static("198.51.100.4"));
+    let visitor = |behind_local_proxy: bool, peer: &str, headers: &HeaderMap| {
+        crate::handlers::visitor_ip(behind_local_proxy, peer.parse().unwrap(), headers).to_string()
+    };
+    // Straight from Cloudflare, and through a local proxy that Cloudflare reached.
+    assert_eq!(visitor(false, "162.158.10.1", &headers), "198.51.100.4");
+    headers.insert(
+        "x-forwarded-for",
+        HeaderValue::from_static("10.0.0.9, 162.158.10.1"),
+    );
+    assert_eq!(visitor(true, "127.0.0.1", &headers), "198.51.100.4");
+    // Anyone else who sends the header is themselves.
+    assert_eq!(visitor(false, "203.0.113.7", &headers), "203.0.113.7");
+    headers.insert(
+        "x-forwarded-for",
+        HeaderValue::from_static("162.158.10.1, 203.0.113.7"),
+    );
+    assert_eq!(visitor(true, "127.0.0.1", &headers), "203.0.113.7");
+}
+
+/// Eight wrong passwords in a row for different accounts, each as `visitor`
+/// (what Cloudflare would say), from the site's current address.
+async fn eight_wrong_logins(
+    site: &mut TestSite,
+    visitor: impl Fn(u8) -> String,
+) -> Vec<StatusCode> {
+    let mut statuses = Vec::new();
+    for n in 1..=8 {
+        let request = Request::post("/admin/login")
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .header("sec-fetch-site", "same-origin")
+            .header("cf-connecting-ip", visitor(n));
+        let body = format!("email=user{n}%40example.com&password=wrong");
+        statuses.push(site.send(request, Body::from(body)).await.status);
+    }
+    statuses
+}
+
+#[tokio::test]
+async fn behind_cloudflare_each_visitor_has_their_own_login_limit() {
+    let mut site = TestSite::new().await;
+    site.finish_setup(super::SETUP_CODE, super::ADMIN_PASSWORD)
+        .await;
+    site.new_visitor();
+    site.connect_from([162, 158, 10, 1]);
+
+    let many_visitors = eight_wrong_logins(&mut site, |n| format!("198.51.100.{n}")).await;
+    assert!(
+        !many_visitors.contains(&StatusCode::TOO_MANY_REQUESTS),
+        "visitors shared Cloudflare's limit: {many_visitors:?}"
+    );
+    let one_visitor = eight_wrong_logins(&mut site, |_| "198.51.100.200".to_string()).await;
+    assert!(one_visitor.contains(&StatusCode::TOO_MANY_REQUESTS));
+}
+
+#[tokio::test]
+async fn a_forged_cloudflare_header_cannot_dodge_the_login_limit() {
+    let mut site = TestSite::new().await;
+    site.finish_setup(super::SETUP_CODE, super::ADMIN_PASSWORD)
+        .await;
+    site.new_visitor();
+    let statuses = eight_wrong_logins(&mut site, |n| format!("198.51.100.{n}")).await;
+    assert!(
+        statuses.contains(&StatusCode::TOO_MANY_REQUESTS),
+        "a made-up address got past the login limit: {statuses:?}"
+    );
+}
+
 #[tokio::test]
 async fn forms_from_other_sites_are_refused() {
     let mut site = TestSite::with_owner().await;

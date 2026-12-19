@@ -80,5 +80,10 @@ How Bloogla protects your site. To report a problem, see
   week (`cargo audit`, Dependabot).
 
 **Behind a reverse proxy:** make it overwrite `X-Forwarded-For`, so visitors
-can't fake their address. Behind a CDN like Cloudflare, all visitors share
-one limit unless the proxy passes on their real address.
+can't fake their address.
+
+**Behind Cloudflare:** nothing to set up. Bloogla knows Cloudflare's
+addresses, and for requests that really come from them it reads the
+visitor's own address from `CF-Connecting-IP`, so each visitor keeps their
+own limits. Anyone else who sends that header is ignored. Other CDNs: all
+visitors share one limit unless a local proxy passes on their address.

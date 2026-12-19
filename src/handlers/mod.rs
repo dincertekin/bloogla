@@ -41,15 +41,36 @@ pub fn plain_page(
     ))
 }
 
-/// The visitor's address. Behind a local reverse proxy it comes from
-/// `X-Forwarded-For`; otherwise that header could be forged, so it's ignored.
+/// The visitor's address (see [`visitor_ip`]).
 pub fn client_ip(state: &AppState, peer: SocketAddr, headers: &HeaderMap) -> IpAddr {
-    if state.config.host.is_loopback() {
-        if let Some(ip) = forwarded_for(headers) {
-            return ip;
+    visitor_ip(state.config.host.is_loopback(), peer.ip(), headers)
+}
+
+/// The visitor's address, from the connection's address `peer`.
+///
+/// - Behind a local reverse proxy (`behind_local_proxy`: Bloogla is on a
+///   loopback address), the proxy's entry in `X-Forwarded-For`.
+/// - When that address is one of Cloudflare's servers, the visitor's own
+///   address that Cloudflare sends in `CF-Connecting-IP`.
+///
+/// Otherwise those headers could be forged, so they're ignored.
+pub fn visitor_ip(behind_local_proxy: bool, peer: IpAddr, headers: &HeaderMap) -> IpAddr {
+    let mut ip = peer;
+    if behind_local_proxy {
+        if let Some(forwarded) = forwarded_for(headers) {
+            ip = forwarded;
         }
     }
-    peer.ip()
+    if crate::app::cloudflare::is_cloudflare(ip) {
+        let from_cloudflare = headers
+            .get("cf-connecting-ip")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.trim().parse().ok());
+        if let Some(visitor) = from_cloudflare {
+            return visitor;
+        }
+    }
+    ip
 }
 
 /// The visitor's address from `X-Forwarded-For`, trusting only the proxy.

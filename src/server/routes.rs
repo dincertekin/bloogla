@@ -359,53 +359,47 @@ fn admin_routes(state: &AppState) -> Result<Router<AppState>, String> {
         )))
 }
 
-/// The login limit's key behind a trusted local proxy: the visitor's address
-/// read the same way as [`crate::handlers::client_ip`] (the proxy's entry in
-/// `X-Forwarded-For`), or the connection's own address without the header.
-/// (`tower_governor`'s `SmartIpKeyExtractor` reads the first entry, which the
-/// visitor writes.)
+/// The login limit's key: the visitor's address, read the same way as
+/// everywhere else ([`crate::handlers::visitor_ip`]), so neither a local
+/// proxy nor Cloudflare makes all visitors share one limit.
+/// (`tower_governor`'s `SmartIpKeyExtractor` reads the first
+/// `X-Forwarded-For` entry, which the visitor writes.)
 #[derive(Clone)]
-struct ProxyIpKeyExtractor;
+struct VisitorIpKeyExtractor {
+    behind_local_proxy: bool,
+}
 
-impl KeyExtractor for ProxyIpKeyExtractor {
+impl KeyExtractor for VisitorIpKeyExtractor {
     type Key = std::net::IpAddr;
 
     fn extract<T>(&self, req: &axum::http::Request<T>) -> Result<Self::Key, GovernorError> {
-        crate::handlers::forwarded_for(req.headers())
-            .or_else(|| {
-                req.extensions()
-                    .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
-                    .map(|info| info.0.ip())
-            })
-            .ok_or(GovernorError::UnableToExtractKey)
+        let peer = req
+            .extensions()
+            .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+            .ok_or(GovernorError::UnableToExtractKey)?
+            .0
+            .ip();
+        Ok(crate::handlers::visitor_ip(
+            self.behind_local_proxy,
+            peer,
+            req.headers(),
+        ))
     }
 }
 
 /// GET and POST /admin/login. Password guessing is slowed down: 5 quick
 /// attempts per address, then one more every 12 seconds.
-///
-/// Behind a local reverse proxy the visitor's address comes from
-/// `X-Forwarded-For`; when Bloogla is reached directly that header could be
-/// forged, so the connection's own address is used instead.
 fn login_route(state: &AppState) -> Result<MethodRouter<AppState>, String> {
     const ERROR: &str = "invalid login rate limit";
-    let login = post(admin::auth::login);
-    let login = if state.config.host.is_loopback() {
-        let limit = GovernorConfigBuilder::default()
-            .per_second(12)
-            .burst_size(5)
-            .key_extractor(ProxyIpKeyExtractor)
-            .finish()
-            .ok_or(ERROR)?;
-        login.layer(GovernorLayer::new(limit))
-    } else {
-        let limit = GovernorConfigBuilder::default()
-            .per_second(12)
-            .burst_size(5)
-            .finish()
-            .ok_or(ERROR)?;
-        login.layer(GovernorLayer::new(limit))
-    };
+    let limit = GovernorConfigBuilder::default()
+        .per_second(12)
+        .burst_size(5)
+        .key_extractor(VisitorIpKeyExtractor {
+            behind_local_proxy: state.config.host.is_loopback(),
+        })
+        .finish()
+        .ok_or(ERROR)?;
+    let login = post(admin::auth::login).layer(GovernorLayer::new(limit));
     // Added after the layer, so showing the form isn't rate-limited.
     Ok(login.get(admin::auth::login_page))
 }
