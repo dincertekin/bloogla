@@ -23,19 +23,26 @@ pub async fn all(pool: &SqlitePool) -> Vec<Tag> {
 /// (often the name of something not announced yet) stay private.
 ///
 /// Built on every public page, so the public posts' tags are read once
-/// (`IN`) rather than checked tag by tag.
+/// (`IN`) rather than checked tag by tag: on a site with many tags, checking
+/// each one is a hundred times slower.
 pub async fn listed(pool: &SqlitePool) -> Vec<Tag> {
+    sqlx::query_as::<_, Tag>(&listed_query())
+        .fetch_all(pool)
+        .await
+        .unwrap_or_default()
+}
+
+/// The query behind [`listed`]. The public posts come from the small
+/// `idx_posts_listed` index, not from the posts with their text.
+pub(crate) fn listed_query() -> String {
     let filter = crate::db::posts::LISTED_POST_FILTER;
-    sqlx::query_as::<_, Tag>(&format!(
+    format!(
         "SELECT id, name, slug FROM tags
          WHERE id IN (SELECT pt.tag_id FROM post_tags pt
                       JOIN posts ON posts.id = pt.post_id
                       WHERE {filter})
          ORDER BY name ASC"
-    ))
-    .fetch_all(pool)
-    .await
-    .unwrap_or_default()
+    )
 }
 
 /// A tag with at least one public post, for its page on the site. For one

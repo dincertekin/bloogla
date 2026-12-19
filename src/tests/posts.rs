@@ -632,3 +632,68 @@ async fn a_site_without_an_icon_shows_bloogla_s_logo() {
         "/uploads/icon.png"
     );
 }
+
+#[tokio::test]
+async fn a_post_links_to_the_older_and_newer_post() {
+    let mut site = TestSite::with_owner().await;
+    // Saved within the same second, so the order also checks the tie-break.
+    // (Themes write addresses with `/` escaped as `&#x2F;`.)
+    site.publish("First post", "published").await;
+    site.publish("Hidden draft", "draft").await;
+    let middle = site.publish("Second post", "published").await;
+    site.publish("Third post", "published").await;
+    site.new_visitor();
+
+    let page = site.get(&middle).await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(
+        page.body
+            .contains(r#"href="&#x2F;post&#x2F;first-post" rel="prev""#),
+        "links to the older post"
+    );
+    assert!(
+        page.body
+            .contains(r#"href="&#x2F;post&#x2F;third-post" rel="next""#),
+        "links to the newer post, skipping the draft"
+    );
+    assert!(!page.body.contains("hidden-draft"));
+
+    let first = site.get("/post/first-post").await;
+    assert!(!first.body.contains(r#"rel="prev""#), "nothing is older");
+}
+
+/// What SQLite plans to do for a query, one step per line.
+async fn query_plan(site: &TestSite, query: &str) -> String {
+    let steps: Vec<(i64, i64, i64, String)> =
+        sqlx::query_as(&format!("EXPLAIN QUERY PLAN {query}"))
+            .fetch_all(&site.pool)
+            .await
+            .expect("query plan");
+    steps
+        .into_iter()
+        .map(|(_, _, _, step)| step)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[tokio::test]
+async fn post_pages_read_small_indexes_not_every_post() {
+    // Each post page runs these. Reading the posts table itself means reading
+    // every post's whole text, which once limited a small server to about 60
+    // pages a second.
+    let site = TestSite::with_owner().await;
+    for newer in [false, true] {
+        let plan = query_plan(&site, &crate::db::posts::neighbour_query(newer)).await;
+        assert!(
+            plan.contains("COVERING INDEX idx_posts_listed"),
+            "older/newer post: {plan}"
+        );
+    }
+    let plan = query_plan(&site, &crate::db::tags::listed_query()).await;
+    assert!(
+        plan.contains("COVERING INDEX idx_posts_listed"),
+        "tags in use: {plan}"
+    );
+    let plan = query_plan(&site, "SELECT post_id FROM post_tags WHERE tag_id = 1").await;
+    assert!(plan.contains("idx_post_tags_tag"), "a tag's posts: {plan}");
+}

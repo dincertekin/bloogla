@@ -105,19 +105,10 @@ pub struct PostLink {
 /// The listed posts just before (older) and after (newer) `post`, by publish
 /// date; the id breaks ties between posts published at the same moment.
 pub async fn neighbours(pool: &SqlitePool, post: &Post) -> (Option<PostLink>, Option<PostLink>) {
-    let find = |newer: bool| {
-        let (compare, order) = if newer { (">", "ASC") } else { ("<", "DESC") };
-        format!(
-            "SELECT title, slug FROM posts WHERE {LISTED_POST_FILTER}
-               AND (datetime(published_at) {compare} datetime(?)
-                    OR (datetime(published_at) = datetime(?) AND id {compare} ?))
-             ORDER BY datetime(published_at) {order}, id {order} LIMIT 1"
-        )
-    };
     let mut links = Vec::new();
     for newer in [false, true] {
         let row: Option<(String, String)> = or_log(
-            sqlx::query_as(&find(newer))
+            sqlx::query_as(&neighbour_query(newer))
                 .bind(&post.published_at)
                 .bind(&post.published_at)
                 .bind(post.id)
@@ -133,6 +124,19 @@ pub async fn neighbours(pool: &SqlitePool, post: &Post) -> (Option<PostLink>, Op
     let next = links.pop().flatten();
     let previous = links.pop().flatten();
     (previous, next)
+}
+
+/// The query for the newer (or older) post next to one: its publish date
+/// twice, then its id. Written exactly like `idx_posts_listed`
+/// (`datetime(published_at)`), so SQLite reads only that small index.
+pub(crate) fn neighbour_query(newer: bool) -> String {
+    let (compare, order) = if newer { (">", "ASC") } else { ("<", "DESC") };
+    format!(
+        "SELECT title, slug FROM posts WHERE {LISTED_POST_FILTER}
+           AND (datetime(published_at) {compare} datetime(?)
+                OR (datetime(published_at) = datetime(?) AND id {compare} ?))
+         ORDER BY datetime(published_at) {order}, id {order} LIMIT 1"
+    )
 }
 
 /// Pages visitors may see, for the menu editor in Settings:
