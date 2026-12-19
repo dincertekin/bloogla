@@ -5,6 +5,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # Commit messages follow Conventional Commits (see AGENTS.md).
+    commit-message:
+      prefix: "chore(deps)"
     groups:
       # One pull request for all minor and patch updates.
       minor-and-patch:
@@ -13,3 +16,5 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    commit-message:
+      prefix: "chore(deps)"

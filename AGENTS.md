@@ -212,9 +212,11 @@ People update with one click and can't fix things by hand.
   change that needs people to edit files by hand.
 - Set `version` in `Cargo.toml`; the maintainer tags and publishes.
 - Credit translators of new languages in the release notes.
-- Commit messages: one plain sentence about what changed for the person
-  using Bloogla ("Faster pages on phones"). Release commits start with
-  `Release 1.x.y:`. No `feat:`/`fix:` prefixes. Never rewrite pushed history.
+- Commit messages follow [Conventional Commits](https://www.conventionalcommits.org):
+  a type, then one plain sentence about what changed for the person using
+  Bloogla (`perf: faster pages on phones`). Types: `feat`, `fix`, `perf`,
+  `docs`, `test`, `refactor`, `chore`; `chore(deps)` for dependency updates.
+  Release commits are `chore(release): 1.x.y`. Never rewrite pushed history.
 - Don't commit, push or tag unless asked: the maintainer handles git.
 - Never commit secrets: `data/`, `uploads/` and
   `bloogla-release-signing-key.pem` stay out of git.
