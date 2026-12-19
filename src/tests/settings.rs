@@ -149,9 +149,7 @@ async fn each_person_chooses_light_or_dark_for_the_admin() {
 async fn verification_tags_go_on_every_page_and_scripts_dont() {
     let mut site = TestSite::with_owner().await;
     let page = site.get("/admin/settings").await.body;
-    assert!(
-        page.contains(r#"<label for="head_code">Code for search engines and other sites</label>"#)
-    );
+    assert!(page.contains(r#"<label for="head_code">Code for every page</label>"#));
 
     let saved = site
         .post(
@@ -192,14 +190,159 @@ async fn verification_tags_go_on_every_page_and_scripts_dont() {
         )
         .await;
     assert_eq!(refused.status, axum::http::StatusCode::UNPROCESSABLE_ENTITY);
-    assert!(refused
-        .body
-        .contains("Only meta and link tags can go here."));
+    assert!(
+        refused.body.contains("To use it, turn on"),
+        "points to the switch: {}",
+        refused.body
+    );
     // The tags saved before stay.
     site.new_visitor();
     let home = site.get("/").await.body;
     assert!(home.contains("google-site-verification"));
     assert!(!home.contains("tracker.example"));
+}
+
+/// Google's analytics snippet, as Google gives it.
+const ANALYTICS: &str = r#"<!-- Google tag (gtag.js) -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-ABC123"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+  gtag('config', 'G-ABC123');
+</script>"#;
+
+#[tokio::test]
+async fn analytics_code_runs_once_the_owner_allows_it_but_not_on_private_pages() {
+    let mut site = TestSite::with_owner().await;
+    let save = |allow: &'static str| {
+        [
+            ("blog_name", "Test Blog"),
+            ("language", "en"),
+            ("head_code", ANALYTICS),
+            ("allow_outside_code", allow),
+        ]
+    };
+    let saved = site.post("/admin/settings/general", &save("1")).await;
+    assert!(saved.body.contains("Saved."), "{}", saved.body);
+    assert!(site
+        .get("/admin/settings")
+        .await
+        .body
+        .contains(r#"name="allow_outside_code" value="1" checked"#));
+
+    let address = site.publish("Hello", "published").await;
+    site.publish("Spring menu", "draft").await;
+    let id: i64 = sqlx::query_scalar("SELECT id FROM posts WHERE slug = 'spring-menu'")
+        .fetch_one(&site.pool)
+        .await
+        .unwrap();
+    site.post(&format!("/admin/posts/{id}/share"), &[]).await;
+    let token: String = sqlx::query_scalar("SELECT preview_token FROM posts WHERE id = ?")
+        .bind(id)
+        .fetch_one(&site.pool)
+        .await
+        .unwrap();
+
+    site.new_visitor();
+    for path in ["/", address.as_str(), "/search?q=hello", "/no-such-page"] {
+        let page = site.get(path).await.body;
+        assert!(
+            page.contains("https://www.googletagmanager.com/gtag/js?id=G-ABC123"),
+            "{path}"
+        );
+        assert!(page.contains("gtag('config', 'G-ABC123');"), "{path}");
+        assert!(!page.contains("<!-- Google tag"), "comments are left out");
+    }
+    // Addresses that are someone's secret never reach the analytics service.
+    let preview = format!("/preview/{token}");
+    for path in [
+        preview.as_str(),
+        "/subscribe/not-a-token",
+        "/unsubscribe/not-a-token",
+    ] {
+        let page = site.get(path).await;
+        assert!(page.body.contains("<html"), "{path} is drawn");
+        assert!(!page.body.contains("googletagmanager"), "{path}");
+    }
+
+    // Turning the switch off while the script is there is refused, so the
+    // site never ends up with code that silently stopped working.
+    site.sign_in(ADMIN_EMAIL, super::ADMIN_PASSWORD).await;
+    let refused = site.post("/admin/settings/general", &save("")).await;
+    assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(refused.body.contains("To use it, turn on"));
+    site.new_visitor();
+    assert!(site.get("/").await.body.contains("googletagmanager"));
+}
+
+#[tokio::test]
+async fn only_admins_change_the_code_for_every_page() {
+    let mut site = TestSite::with_owner().await;
+    let password = "Editor-Pass-123!";
+    let hash = crate::app::security::hash_password(password).unwrap();
+    sqlx::query("INSERT INTO users (email, password_hash, name, role) VALUES ('editor@example.com', ?, 'Editor', 'editor')")
+        .bind(hash)
+        .execute(&site.pool)
+        .await
+        .unwrap();
+    site.new_visitor();
+    site.sign_in("editor@example.com", password).await;
+    let refused = site
+        .post(
+            "/admin/settings/general",
+            &[
+                ("blog_name", "Test Blog"),
+                ("language", "en"),
+                ("head_code", ANALYTICS),
+                ("allow_outside_code", "1"),
+            ],
+        )
+        .await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    site.new_visitor();
+    assert!(!site.get("/").await.body.contains("googletagmanager"));
+}
+
+#[tokio::test]
+async fn ads_txt_is_shown_once_it_has_lines() {
+    let mut site = TestSite::with_owner().await;
+    assert_eq!(site.get("/ads.txt").await.status, StatusCode::NOT_FOUND);
+
+    let saved = site
+        .post(
+            "/admin/settings/general",
+            &[
+                ("blog_name", "Test Blog"),
+                ("language", "en"),
+                (
+                    "ads_txt",
+                    "google.com, pub-1234, DIRECT, f08c47fec0942fa0  \r\n\r\n",
+                ),
+            ],
+        )
+        .await;
+    assert!(saved.body.contains("Saved."), "{}", saved.body);
+    site.new_visitor();
+    let ads = site.get("/ads.txt").await;
+    assert_eq!(ads.status, StatusCode::OK);
+    assert!(ads.header("content-type").starts_with("text/plain"));
+    assert_eq!(ads.body, "google.com, pub-1234, DIRECT, f08c47fec0942fa0\n");
+
+    site.sign_in(ADMIN_EMAIL, super::ADMIN_PASSWORD).await;
+    let too_long = "x".repeat(10_001);
+    let refused = site
+        .post(
+            "/admin/settings/general",
+            &[
+                ("blog_name", "Test Blog"),
+                ("language", "en"),
+                ("ads_txt", &too_long),
+            ],
+        )
+        .await;
+    assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(refused.body.contains("too long"));
 }
 
 #[tokio::test]

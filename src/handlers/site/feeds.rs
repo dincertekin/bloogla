@@ -175,6 +175,17 @@ pub async fn robots_txt(State(state): State<AppState>) -> Response {
     ([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], body).into_response()
 }
 
+/// GET /ads.txt -> The lines ad networks ask for (Settings → Site), or "not
+/// found" when there are none.
+pub async fn ads_txt(State(state): State<AppState>) -> Response {
+    let site = settings::load(&state.pool).await;
+    if site.ads_txt.is_empty() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let body = format!("{}\n", site.ads_txt);
+    ([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], body).into_response()
+}
+
 /// GET /favicon.ico -> The site icon chosen in Settings, or Bloogla's logo.
 pub async fn favicon(State(state): State<AppState>) -> Response {
     let site = settings::load(&state.pool).await;

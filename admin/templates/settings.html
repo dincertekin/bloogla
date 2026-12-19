@@ -94,10 +94,25 @@
         </div>
 
         <div class="form-group">
-            <label for="head_code">{{ me.t("Code for search engines and other sites") }}</label>
+            <label for="head_code">{{ me.t("Code for every page") }}</label>
             <textarea id="head_code" name="head_code" rows="4" class="form-control code-field" spellcheck="false"
                 placeholder='&lt;meta name="google-site-verification" content="…"&gt;'>{{ head_code }}</textarea>
-            <span class="form-hint">{{ me.t("Paste the meta or link tag a service gives you to prove the site is yours (Google Search Console, Bing, Pinterest, Mastodon). It's added to every page of your site.") }}</span>
+            <span class="form-hint">{{ me.t("Paste the tags a service gives you, such as a verification tag for Google Search Console, Bing or Mastodon. They're added to every page of your site.") }}</span>
+        </div>
+
+        <label class="check-row" style="margin-bottom: 1.25rem">
+            <input type="checkbox" name="allow_outside_code" value="1" {% if allow_outside_code %}checked{% endif %} />
+            <span>
+                {{ me.t("Allow code that loads from other sites") }}
+                <small>{{ me.t("Needed for Google Analytics, AdSense and similar services. They load from other companies' servers, may set cookies and make pages slower. In many countries you then need your visitors' consent (GDPR in the EU, KVKK in Türkiye).") }}</small>
+            </span>
+        </label>
+
+        <div class="form-group">
+            <label for="ads_txt">ads.txt</label>
+            <textarea id="ads_txt" name="ads_txt" rows="3" class="form-control code-field" spellcheck="false"
+                placeholder="google.com, pub-0000000000000000, DIRECT, f08c47fec0942fa0">{{ ads_txt }}</textarea>
+            <span class="form-hint">{{ me.t("Ad networks such as AdSense ask for this file. Paste the lines they give you; it's shown at /ads.txt.") }}</span>
         </div>
 
         <div class="form-status"></div>

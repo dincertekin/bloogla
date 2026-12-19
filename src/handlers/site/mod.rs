@@ -75,8 +75,15 @@ async fn base_context(state: &AppState, site: &Settings) -> tera::Context {
     context
 }
 
-/// The SEO `<head>` block for a page.
+/// The SEO `<head>` block for a page, with the owner's code for every page.
 fn seo_head(state: &AppState, site: &Settings, meta: &SeoMeta) -> String {
+    page_head(state, site, meta, true)
+}
+
+/// The SEO `<head>` block, with or without the owner's code (Settings →
+/// Site). Pages whose address is a secret leave it out, so services like
+/// analytics never receive that address.
+fn page_head(state: &AppState, site: &Settings, meta: &SeoMeta, owner_code: bool) -> String {
     let mut head = render_head(
         meta,
         &SiteInfo {
@@ -87,9 +94,12 @@ fn seo_head(state: &AppState, site: &Settings, meta: &SeoMeta) -> String {
             icon: (!site.site_icon.is_empty()).then_some(site.site_icon.as_str()),
         },
     );
-    // The owner's own tags (Settings → Site), checked again in case the
-    // database was edited by hand.
-    if let Ok(code) = crate::content::seo::check_head_code(&site.head_code) {
+    if !owner_code {
+        return head;
+    }
+    // Checked again in case the database was edited by hand.
+    if let Ok(code) = crate::content::seo::check_head_code(&site.head_code, site.allow_outside_code)
+    {
         if !code.is_empty() {
             head.push('\n');
             head.push_str(&code);
@@ -98,20 +108,28 @@ fn seo_head(state: &AppState, site: &Settings, meta: &SeoMeta) -> String {
     head
 }
 
+/// The meta for pages search engines should skip.
+fn noindex_meta<'a>(state: &'a AppState, site: &'a Settings) -> SeoMeta<'a> {
+    SeoMeta {
+        title: &site.blog_name,
+        description: "",
+        canonical_url: &state.config.base_url,
+        image: None,
+        kind: SeoKind::Website,
+        noindex: true,
+    }
+}
+
 /// SEO tags for pages search engines should skip (search results, 404s, notices).
 fn noindex_head(state: &AppState, site: &Settings) -> String {
-    seo_head(
-        state,
-        site,
-        &SeoMeta {
-            title: &site.blog_name,
-            description: "",
-            canonical_url: &state.config.base_url,
-            image: None,
-            kind: SeoKind::Website,
-            noindex: true,
-        },
-    )
+    seo_head(state, site, &noindex_meta(state, site))
+}
+
+/// The `<head>` block for a page whose address holds someone's secret link
+/// (subscribing and unsubscribing): search engines skip it, and the
+/// owner's code for every page is left out.
+fn private_head(state: &AppState, site: &Settings) -> String {
+    page_head(state, site, &noindex_meta(state, site), false)
 }
 
 /// Themed 404 page (plain HTML when the theme has no `404.html`).

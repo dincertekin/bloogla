@@ -116,6 +116,7 @@ fn public_routes() -> Router<AppState> {
         .route("/rss.xml", get(site::feeds::rss))
         .route("/sitemap.xml", get(site::feeds::sitemap))
         .route("/robots.txt", get(site::feeds::robots_txt))
+        .route("/ads.txt", get(site::feeds::ads_txt))
         .route("/favicon.ico", get(site::feeds::favicon))
         .route("/health", get(site::feeds::health))
         .route("/static/{*path}", get(assets::serve_static))

@@ -1,7 +1,7 @@
 //! Theme pages: home, posts, standalone pages, tags and search, plus
 //! redirects from old addresses.
 
-use super::{analytics, base_context, noindex_head, not_found, seo_head};
+use super::{analytics, base_context, noindex_head, not_found, page_head, seo_head};
 use crate::app::models::{Pagination, Post};
 use crate::app::state::AppState;
 use crate::content::markdown::excerpt;
@@ -519,7 +519,9 @@ async fn render_post(
     post.url = path.clone();
     let canonical_url = format!("{}{path}", state.config.base_url);
     let tag_names: Vec<&str> = post.tags.iter().map(|t| t.name.as_str()).collect();
-    let seo_head = seo_head(
+    // A private draft link is a secret: the owner's code (analytics) would
+    // send its address elsewhere, so previews leave it out.
+    let seo_head = page_head(
         state,
         &site,
         &SeoMeta {
@@ -538,6 +540,7 @@ async fn render_post(
             },
             noindex: preview,
         },
+        !preview,
     );
     // Themes show `created_at` as the post's date.
     post.created_at = display_date(lang, site.timezone, &post.published_at);

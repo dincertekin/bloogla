@@ -2,7 +2,7 @@
 //! in Settings → Subscribers), the link that confirms, and unsubscribing.
 //! Sending is in `services/subscriptions.rs`.
 
-use super::{base_context, noindex_head};
+use super::{base_context, private_head};
 use crate::app::models::Post;
 use crate::app::state::AppState;
 use crate::content::text::escape_html;
@@ -244,8 +244,8 @@ async fn message_page_html(
         url: String::new(),
     };
     let mut context = base_context(state, &site).await;
-    // Personal links: search engines stay away.
-    context.insert("seo_head", &noindex_head(state, &site));
+    // Personal links: search engines and the owner's code stay away.
+    context.insert("seo_head", &private_head(state, &site));
     context.insert("content_html", html);
     context.insert("post", &page);
     context.insert("comments_enabled", &false);

@@ -53,9 +53,14 @@ pub struct Settings {
     pub publisher_type: String,
     /// Favicon URL, usually from the media library.
     pub site_icon: String,
-    /// Tags added to every public page, like a search engine's verification
-    /// tag. Checked by `content::seo::check_head_code` when saved.
+    /// Code added to every public page, like a search engine's verification
+    /// tag. Checked by `content::seo::check_head_code` when saved and shown.
     pub head_code: String,
+    /// Whether `head_code` may load from other sites and run scripts
+    /// (analytics, ads). Off until the owner turns it on.
+    pub allow_outside_code: bool,
+    /// The site's `/ads.txt`, which ad networks ask for ('' = none).
+    pub ads_txt: String,
     /// Language of the public site and emails.
     pub language: Lang,
     /// The site's time zone: dates are shown and entered in it. They're
@@ -137,6 +142,8 @@ impl Settings {
             publisher_type: text("publisher_type", "Person"),
             site_icon: text("site_icon", ""),
             head_code: text("head_code", ""),
+            allow_outside_code: flag("allow_outside_code", false),
+            ads_txt: text("ads_txt", ""),
             language: Lang::parse(&text("language", "en")).unwrap_or_default(),
             timezone: text("timezone", "UTC").parse().unwrap_or(chrono_tz::UTC),
             active_theme: text("active_theme", "default"),

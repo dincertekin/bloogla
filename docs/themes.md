@@ -61,7 +61,7 @@ Refer to other templates by their path in the theme:
 | `tags` | Tags with public posts |
 | `search_query` | What was searched for |
 | `show_views` | Whether to show view counts |
-| `seo_head` | Put `{{ seo_head \| safe }}` in `<head>`: SEO tags, verification tags, a `generator` tag naming Bloogla (without its version), and the formula files on pages with formulas |
+| `seo_head` | Put `{{ seo_head \| safe }}` in `<head>`: SEO tags, the owner's code for every page (verification tags, and analytics or ads if they allow it), a `generator` tag naming Bloogla (without its version), and the formula files on pages with formulas |
 | `scheme_script` | Put `{{ scheme_script \| safe }}` in `<head>` (see [Light and dark](#light-and-dark)) |
 | `theme_url`, `asset_version` | Your theme's address and version |
 | `theme_options` | The [options](#theme-options) the owner chose |

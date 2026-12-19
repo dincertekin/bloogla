@@ -127,8 +127,12 @@ People update with one click and can't fix things by hand.
 
 ## Performance and privacy
 
-- **Public pages load nothing from other servers:** no CDNs, web fonts,
-  analytics or trackers. (Embeds a writer adds are their choice.)
+- **Bloogla loads nothing from other servers.** Bloogla itself and the
+  bundled themes never add CDNs, web fonts, analytics or trackers to public
+  pages. The owner may add outside code (embeds in a post, or analytics and
+  ads in Settings → Site): their choice, off until they turn it on, and
+  explained where it's switched on. Pages whose address is a secret (private
+  draft links, subscription links) never get outside code.
 - **Keep pages light:** no query per item in a list, no new JavaScript on
   public pages without a clear reason, images lazy-loaded with sizes, except
   the first big picture (`fetchpriority="high" decoding="sync"`). The

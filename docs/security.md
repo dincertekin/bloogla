@@ -52,6 +52,14 @@ How Bloogla protects your site. To report a problem, see
   signed with your keys, and never follows a redirect elsewhere.
 - **On Linux, `data/`** can only be opened by the account running Bloogla.
 - **Analytics** use no cookies and store no IP addresses.
+- **Analytics and ads from other companies** (Google Analytics, AdSense and
+  the like) only run if an admin turns on "Allow code that loads from other
+  sites" in Settings → Site. They load from those companies' servers and may
+  set cookies, so in many countries you then need your visitors' consent
+  (GDPR in the EU, KVKK in Türkiye); collecting it is up to you, for example
+  with the consent tool your ad network offers. Private draft links and
+  subscription links never run this code, so their secret addresses aren't
+  sent to anyone.
 
 ## Behind the scenes
 
@@ -60,7 +68,11 @@ How Bloogla protects your site. To report a problem, see
 - **Forged requests are refused:** changes must come from your own site
   (checked with the browser's `Sec-Fetch-Site` and `Origin` headers).
 - **Code for every page** (Settings → Site) accepts only `<meta>` tags and a
-  few safe `<link>` tags. Scripts and styles are refused.
+  few safe `<link>` tags, unless an admin allows code from other sites; then
+  `<script>` and other `<link>` tags are kept too, if what they load comes
+  over `https://`. Styles, other tags and `on...=` attributes are always
+  refused. Turning it on or off, and every change to the code, is written to
+  the security log.
 - **Themes** only publish their `static/` folder.
 - **Updates are signed.** Bloogla installs only programs signed with
   Bloogla's release key.

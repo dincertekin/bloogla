@@ -212,51 +212,95 @@ pub fn absolute_url(url: &str, base_url: &str) -> String {
 
 // ---- Code the owner adds to every page (Settings → Site) ----
 
-/// The longest head code kept.
-const MAX_HEAD_CODE: usize = 5000;
+/// The longest code for every page kept (room for an analytics, an ads and
+/// a consent snippet together).
+const MAX_HEAD_CODE: usize = 20_000;
 
-/// Shown when the head code has something other than allowed tags.
-pub const HEAD_CODE_ONLY_TAGS: &str = "Only meta and link tags can go here. Scripts and other code would slow your site down and could track your visitors.";
-/// Shown for a link that would load something from another site.
-pub const HEAD_CODE_LINK: &str = "This link tag would load something from another site, so it can't be added. Links with rel=\"me\", \"author\" or \"alternate\" and an https:// address are fine.";
+/// Shown when the code is longer than [`MAX_HEAD_CODE`].
+pub const HEAD_CODE_TOO_LONG: &str = "This code is too long. It can have up to 20,000 characters.";
+/// Shown when the code has something other than the tags allowed.
+pub const HEAD_CODE_ONLY_TAGS: &str = "Only meta, link and script tags can go here.";
+/// Shown for a script, or a link that loads from another site, while the
+/// owner hasn't allowed code from other sites.
+pub const HEAD_CODE_OUTSIDE: &str = "This code loads from another site or runs a script. To use it, turn on \"Allow code that loads from other sites\" first.";
+/// Shown for an address that isn't https://.
+pub const HEAD_CODE_HTTPS: &str =
+    "Code from other sites needs an address that starts with https://.";
 /// Shown for a meta tag that changes how pages behave.
 pub const HEAD_CODE_HTTP_EQUIV: &str =
     "A meta tag with http-equiv changes how your site works, so it can't be added.";
 
-/// Check the tags someone pasted for every page, and give them back written
-/// out cleanly, one per line. Only `<meta>` and some `<link>` tags are kept:
-/// the ones services ask for to prove a site is yours (Google, Bing,
-/// Pinterest, Mastodon). Nothing that runs code or loads from other sites.
-pub fn check_head_code(input: &str) -> Result<String, &'static str> {
+/// Check the code someone pasted for every page, and give it back written
+/// out cleanly, one tag per line.
+///
+/// Without `allow_outside_code` only `<meta>` and some `<link>` tags are
+/// kept: the ones services ask for to prove a site is yours (Google, Bing,
+/// Pinterest, Mastodon), so nothing runs code or loads from other sites.
+/// With it (the owner's choice, for analytics or ads), `<script>` tags and
+/// any `<link>` are kept too, as long as what they load comes over https://.
+pub fn check_head_code(input: &str, allow_outside_code: bool) -> Result<String, &'static str> {
     let mut rest = input.trim();
     if rest.len() > MAX_HEAD_CODE {
-        return Err(HEAD_CODE_ONLY_TAGS);
+        return Err(HEAD_CODE_TOO_LONG);
     }
     let mut tags = Vec::new();
     while !rest.is_empty() {
+        // Comments (services' snippets start with one, like
+        // `<!-- Google tag (gtag.js) -->`) are left out.
+        if let Some(comment) = rest.strip_prefix("<!--") {
+            let end = comment.find("-->").ok_or(HEAD_CODE_ONLY_TAGS)?;
+            rest = comment[end + 3..].trim_start();
+            continue;
+        }
         let (name, attributes, after) = read_tag(rest).ok_or(HEAD_CODE_ONLY_TAGS)?;
+        rest = after;
         let value = |wanted: &str| {
             attributes
                 .iter()
                 .find(|(name, _)| name == wanted)
                 .map(|(_, value)| value.as_str())
         };
+        // Code from another site must come over https:// (`javascript:`
+        // addresses and plain http:// are refused).
+        let https_only = |address: Option<&str>| match address {
+            Some(address) if !address.starts_with("https://") => Err(HEAD_CODE_HTTPS),
+            _ => Ok(()),
+        };
+        // What's between <script> and </script>, for inline scripts.
+        let mut script_body = None;
         match name.as_str() {
             "meta" if value("http-equiv").is_some() => return Err(HEAD_CODE_HTTP_EQUIV),
             "meta" => {}
             "link" => {
                 let rel = value("rel").unwrap_or_default().to_lowercase();
-                let fine_rel = rel
+                if rel.is_empty() {
+                    return Err(HEAD_CODE_ONLY_TAGS);
+                }
+                // These only name the site's own pages and profiles.
+                let own_rel = rel
                     .split_whitespace()
                     .all(|r| matches!(r, "me" | "author" | "alternate"));
-                let href = value("href").unwrap_or_default();
-                if rel.is_empty() || !fine_rel || !href.starts_with("https://") {
-                    return Err(HEAD_CODE_LINK);
+                if !own_rel && !allow_outside_code {
+                    return Err(HEAD_CODE_OUTSIDE);
                 }
+                https_only(Some(value("href").unwrap_or_default()))?;
+            }
+            "script" if !allow_outside_code => return Err(HEAD_CODE_OUTSIDE),
+            "script" => {
+                https_only(value("src"))?;
+                // The script ends at the first </script>. `to_ascii_lowercase`
+                // keeps every byte where it was, so the position fits `rest`.
+                let end = rest
+                    .to_ascii_lowercase()
+                    .find("</script")
+                    .ok_or(HEAD_CODE_ONLY_TAGS)?;
+                let close = rest[end..].find('>').ok_or(HEAD_CODE_ONLY_TAGS)?;
+                script_body = Some(rest[..end].trim().to_string());
+                rest = &rest[end + close + 1..];
             }
             _ => return Err(HEAD_CODE_ONLY_TAGS),
         }
-        // Events like onload="..." would run code.
+        // Events like onload="..." would run code outside a script tag.
         if attributes.iter().any(|(name, _)| name.starts_with("on")) {
             return Err(HEAD_CODE_ONLY_TAGS);
         }
@@ -264,8 +308,11 @@ pub fn check_head_code(input: &str) -> Result<String, &'static str> {
             .iter()
             .map(|(name, value)| format!(" {name}=\"{}\"", escape_html(value)))
             .collect();
-        tags.push(format!("<{name}{written}>"));
-        rest = after.trim_start();
+        match script_body {
+            Some(body) => tags.push(format!("<{name}{written}>{body}</{name}>")),
+            None => tags.push(format!("<{name}{written}>")),
+        }
+        rest = rest.trim_start();
     }
     Ok(tags.join("\n"))
 }
@@ -329,44 +376,124 @@ mod head_code_tests {
     #[test]
     fn keeps_verification_tags_written_cleanly() {
         let pasted = "  <meta name=\"google-site-verification\" content=\"x7Gm\" />\n<META name='msvalidate.01' content=ABC>\n<link rel=\"me\" href=\"https://mastodon.social/@ayse\">  ";
-        assert_eq!(
-            check_head_code(pasted).unwrap(),
-            "<meta name=\"google-site-verification\" content=\"x7Gm\">\n<meta name=\"msvalidate.01\" content=\"ABC\">\n<link rel=\"me\" href=\"https://mastodon.social/@ayse\">"
-        );
-        assert_eq!(check_head_code("   ").unwrap(), "");
+        let clean = "<meta name=\"google-site-verification\" content=\"x7Gm\">\n<meta name=\"msvalidate.01\" content=\"ABC\">\n<link rel=\"me\" href=\"https://mastodon.social/@ayse\">";
+        for allow_outside_code in [false, true] {
+            assert_eq!(check_head_code(pasted, allow_outside_code).unwrap(), clean);
+            assert_eq!(check_head_code("   ", allow_outside_code).unwrap(), "");
+        }
     }
 
     #[test]
-    fn refuses_anything_that_runs_or_loads() {
+    fn without_permission_refuses_anything_that_runs_or_loads() {
         for pasted in [
             "<script>alert(1)</script>",
             "<script src=\"https://tracker.example/t.js\"></script>",
-            "<style>body{display:none}</style>",
-            "Some text",
-            "<meta name=\"a\" content=\"b\" onload=\"alert(1)\">",
-            "<meta name=\"a\" content=\"b\"><img src=x onerror=alert(1)>",
-            "<meta name=\"a\" content=\"unclosed",
+            "<link rel=\"stylesheet\" href=\"https://cdn.example/a.css\">",
+            "<link rel=\"preload\" href=\"https://a.example/font.woff2\">",
         ] {
             assert_eq!(
-                check_head_code(pasted),
-                Err(HEAD_CODE_ONLY_TAGS),
+                check_head_code(pasted, false),
+                Err(HEAD_CODE_OUTSIDE),
                 "{pasted}"
             );
         }
-        for pasted in [
-            "<link rel=\"stylesheet\" href=\"https://cdn.example/a.css\">",
-            "<link rel=\"me\" href=\"javascript:alert(1)\">",
-            "<link rel=\"preload\" href=\"https://a.example/font.woff2\">",
-        ] {
-            assert_eq!(check_head_code(pasted), Err(HEAD_CODE_LINK), "{pasted}");
-        }
         assert_eq!(
-            check_head_code("<meta http-equiv=\"refresh\" content=\"0;url=https://evil.example\">"),
-            Err(HEAD_CODE_HTTP_EQUIV)
+            check_head_code("<link rel=\"me\" href=\"javascript:alert(1)\">", false),
+            Err(HEAD_CODE_HTTPS)
         );
+    }
+
+    #[test]
+    fn with_permission_keeps_analytics_and_ads_code() {
+        let pasted = r#"<!-- Google tag (gtag.js) -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-ABC123"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+  gtag('config', 'G-ABC123');
+</SCRIPT >
+<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-1" crossorigin="anonymous"></script>
+<link rel="preconnect" href="https://fonts.example">"#;
+        let kept = check_head_code(pasted, true).unwrap();
+        assert_eq!(
+            kept,
+            "<script async=\"\" src=\"https://www.googletagmanager.com/gtag/js?id=G-ABC123\"></script>\n\
+             <script>window.dataLayer = window.dataLayer || [];\n  function gtag(){dataLayer.push(arguments);}\n  gtag('js', new Date());\n  gtag('config', 'G-ABC123');</script>\n\
+             <script async=\"\" src=\"https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-1\" crossorigin=\"anonymous\"></script>\n\
+             <link rel=\"preconnect\" href=\"https://fonts.example\">"
+        );
+    }
+
+    #[test]
+    fn with_permission_still_refuses_what_could_break_the_page() {
+        // What's pasted, then the answer without and with permission.
+        for (pasted, without, with) in [
+            (
+                "<script src=\"http://plain.example/t.js\"></script>",
+                HEAD_CODE_OUTSIDE,
+                HEAD_CODE_HTTPS,
+            ),
+            (
+                "<link rel=\"stylesheet\" href=\"//cdn.example/a.css\">",
+                HEAD_CODE_OUTSIDE,
+                HEAD_CODE_HTTPS,
+            ),
+            (
+                "<script>never closed",
+                HEAD_CODE_OUTSIDE,
+                HEAD_CODE_ONLY_TAGS,
+            ),
+            (
+                "<!-- never closed",
+                HEAD_CODE_ONLY_TAGS,
+                HEAD_CODE_ONLY_TAGS,
+            ),
+            (
+                "<style>body{display:none}</style>",
+                HEAD_CODE_ONLY_TAGS,
+                HEAD_CODE_ONLY_TAGS,
+            ),
+            (
+                "<noscript><img src=x></noscript>",
+                HEAD_CODE_ONLY_TAGS,
+                HEAD_CODE_ONLY_TAGS,
+            ),
+            ("Some text", HEAD_CODE_ONLY_TAGS, HEAD_CODE_ONLY_TAGS),
+            (
+                "<meta name=\"a\" content=\"b\" onload=\"alert(1)\">",
+                HEAD_CODE_ONLY_TAGS,
+                HEAD_CODE_ONLY_TAGS,
+            ),
+            (
+                "<meta name=\"a\" content=\"b\"><img src=x onerror=alert(1)>",
+                HEAD_CODE_ONLY_TAGS,
+                HEAD_CODE_ONLY_TAGS,
+            ),
+            (
+                "<meta name=\"a\" content=\"unclosed",
+                HEAD_CODE_ONLY_TAGS,
+                HEAD_CODE_ONLY_TAGS,
+            ),
+            (
+                "<link href=\"https://a.example\">",
+                HEAD_CODE_ONLY_TAGS,
+                HEAD_CODE_ONLY_TAGS,
+            ),
+            (
+                "<meta http-equiv=\"refresh\" content=\"0;url=https://evil.example\">",
+                HEAD_CODE_HTTP_EQUIV,
+                HEAD_CODE_HTTP_EQUIV,
+            ),
+        ] {
+            assert_eq!(check_head_code(pasted, false), Err(without), "{pasted}");
+            assert_eq!(check_head_code(pasted, true), Err(with), "{pasted}");
+        }
+        let too_long = "<meta name=\"a\" content=\"b\">".repeat(1000);
+        assert_eq!(check_head_code(&too_long, true), Err(HEAD_CODE_TOO_LONG));
         // A quote in a value can't break out of the attribute.
         assert_eq!(
-            check_head_code("<meta name='a' content='x\"><script>'>").unwrap(),
+            check_head_code("<meta name='a' content='x\"><script>'>", false).unwrap(),
             "<meta name=\"a\" content=\"x&quot;&gt;&lt;script&gt;\">"
         );
     }

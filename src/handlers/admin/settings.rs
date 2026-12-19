@@ -5,7 +5,7 @@ use super::{alert, saved_and_reload};
 use crate::app::models::CurrentUser;
 use crate::app::state::AppState;
 use crate::content::text::escape_html;
-use crate::db::settings::{self, CommentMode};
+use crate::db::settings::{self, CommentMode, Settings};
 use crate::i18n::Lang;
 
 use askama::Template;
@@ -41,6 +41,8 @@ pub struct SettingsTemplate {
     pub timezones: Vec<&'static str>,
     pub site_icon: String,
     pub head_code: String,
+    pub allow_outside_code: bool,
+    pub ads_txt: String,
     /// Settings → Backup: the daily copy on the server.
     pub auto_backup: bool,
     /// Settings → Subscribers.
@@ -97,8 +99,12 @@ pub struct GeneralSettingsForm {
     pub publisher_type: Option<String>,
     /// URL of the favicon, usually from the media library.
     pub site_icon: Option<String>,
-    /// Tags for every page (only meta and some link tags are kept).
+    /// Code for every page (see `content::seo::check_head_code`).
     pub head_code: Option<String>,
+    /// Checkbox: the code for every page may load from other sites.
+    pub allow_outside_code: Option<String>,
+    /// The text of `/ads.txt`.
+    pub ads_txt: Option<String>,
     /// Site language code (`en`, `tr`).
     pub language: Option<String>,
     /// Time zone name, e.g. `Europe/Istanbul`.
@@ -188,6 +194,8 @@ pub async fn page(
         timezones: timezone_names(),
         site_icon: site.site_icon.clone(),
         head_code: site.head_code.clone(),
+        allow_outside_code: site.allow_outside_code,
+        ads_txt: site.ads_txt.clone(),
         auto_backup: site.auto_backup,
         storage: super::backup::StorageCard::new(&site, &me),
         subscribers: super::subscribers::SubscribersCard::load(&state, &site, &me).await,
@@ -224,17 +232,39 @@ pub async fn update_general(
         {
             return settings_error(me.lang, "Choose the site icon from your media library.");
         }
-        let head_code =
-            match crate::content::seo::check_head_code(&form.head_code.unwrap_or_default()) {
-                Ok(code) => code,
-                Err(message) => {
-                    return (
-                        StatusCode::UNPROCESSABLE_ENTITY,
-                        settings_error(me.lang, message),
-                    )
-                        .into_response()
-                }
-            };
+        let allow_outside_code = form.allow_outside_code.is_some();
+        let head_code = match crate::content::seo::check_head_code(
+            &form.head_code.unwrap_or_default(),
+            allow_outside_code,
+        ) {
+            Ok(code) => code,
+            Err(message) => {
+                return (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    settings_error(me.lang, message),
+                )
+                    .into_response()
+            }
+        };
+        let ads_txt = form
+            .ads_txt
+            .unwrap_or_default()
+            .lines()
+            .map(str::trim_end)
+            .collect::<Vec<_>>()
+            .join("\n")
+            .trim()
+            .to_string();
+        if ads_txt.chars().count() > MAX_ADS_TXT {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                settings_error(
+                    me.lang,
+                    "The ads.txt text is too long. It can have up to 10,000 characters.",
+                ),
+            )
+                .into_response();
+        }
         values.extend([
             ("blog_name", blog_name),
             (
@@ -257,6 +287,8 @@ pub async fn update_general(
             ),
             ("site_icon", site_icon),
             ("head_code", head_code),
+            ("allow_outside_code", allow_outside_code.to_string()),
+            ("ads_txt", ads_txt),
         ]);
         if let Some(zone) = form.timezone.as_deref() {
             if zone.parse::<chrono_tz::Tz>().is_err() {
@@ -335,7 +367,33 @@ pub async fn update_general(
         }
         _ => alert(me.lang, "success", "Saved."),
     };
-    save(&state, me.lang, &values, saved).await
+    let before = settings::load(&state.pool).await;
+    let response = save(&state, me.lang, &values, saved).await;
+    log_outside_code_changes(&state, &me, &before).await;
+    response
+}
+
+/// The longest `/ads.txt` kept. Ad networks' files are a few lines.
+const MAX_ADS_TXT: usize = 10_000;
+
+/// Note in the security log when someone lets the site load code from other
+/// sites, stops it, or changes the code for every page: that code runs for
+/// every visitor. Compares with the settings `before` saving, so only what
+/// was really saved is noted.
+async fn log_outside_code_changes(state: &AppState, me: &CurrentUser, before: &Settings) {
+    use crate::app::security::log_event;
+    let after = settings::load(&state.pool).await;
+    if after.allow_outside_code != before.allow_outside_code {
+        let event = if after.allow_outside_code {
+            "outside_code_allowed"
+        } else {
+            "outside_code_stopped"
+        };
+        log_event(event, &[("user", &me.email)]);
+    }
+    if after.head_code != before.head_code {
+        log_event("head_code_changed", &[("user", &me.email)]);
+    }
 }
 
 /// Whether a page (not in the trash) already uses the address `/blog`, where
