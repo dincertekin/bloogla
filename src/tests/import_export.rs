@@ -84,10 +84,16 @@ fn fresh_start() {
     crate::services::import::reset();
 }
 
+/// The Import card, asked for like the card asks while an import runs.
+async fn import_card(site: &mut TestSite) -> String {
+    let request = axum::http::Request::get("/admin/import").header("hx-request", "true");
+    site.send(request, axum::body::Body::empty()).await.body
+}
+
 /// Ask for the Import card until the import has finished.
 async fn wait_for_report(site: &mut TestSite) -> String {
     for _ in 0..200 {
-        let card = site.get("/admin/import").await.body;
+        let card = import_card(site).await;
         if card.contains("Import another file") {
             return card;
         }
@@ -404,4 +410,17 @@ async fn markdown_files_come_with_their_images() {
     assert!(read("posts/half-written.md").contains("draft: true"));
     assert!(read("pages/about-us.md").contains("We cook."));
     assert_eq!(read("uploads/menu.jpg"), "jpeg bytes");
+}
+
+#[tokio::test]
+async fn the_import_card_opened_in_the_browser_leads_to_its_tab() {
+    // The address only refreshes the card; on its own it would be a bare,
+    // unstyled piece of a page.
+    let mut site = TestSite::with_owner().await;
+    let opened = site.get("/admin/import").await;
+    assert_eq!(opened.status, StatusCode::SEE_OTHER);
+    assert_eq!(opened.location(), "/admin/settings#import-export");
+    assert!(import_card(&mut site)
+        .await
+        .contains("WordPress export file"));
 }

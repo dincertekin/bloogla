@@ -555,7 +555,7 @@ pub const LANGUAGE: Language = Language {
         ("Search engines and link previews show it.", "Suchmaschinen und Link-Vorschauen zeigen sie an."),
         ("Set up email", "E-Mail einrichten"),
         ("So you hear about new comments and can reset a forgotten password.", "Damit Sie von neuen Kommentaren erfahren und ein vergessenes Passwort zurücksetzen können."),
-        ("The links at the top of your site. Pick one of your pages or tags, or paste any web address.", "Die Links oben auf Ihrer Website. Wählen Sie eine Ihrer Seiten oder Schlagwörter oder fügen Sie eine beliebige Webadresse ein."),
+        ("The links at the top of your site. Pick one of your pages, categories or tags, or paste any web address.", "Die Links oben auf Ihrer Website. Wählen Sie eine Ihrer Seiten, Kategorien oder Schlagwörter oder fügen Sie eine beliebige Webadresse ein."),
         ("The small picture in browser tabs and bookmarks.", "Das kleine Bild in Browser-Tabs und Lesezeichen."),
         ("Turn on two-factor login", "Zwei-Faktor-Anmeldung einschalten"),
         ("What's in the picture?", "Was ist auf dem Bild zu sehen?"),

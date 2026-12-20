@@ -11,8 +11,8 @@ use crate::services::import::{self, wordpress, Progress, Report, Summary, View};
 use askama::Template;
 use axum::body::Body;
 use axum::extract::{Extension, Multipart, State};
-use axum::http::{header, HeaderValue, StatusCode};
-use axum::response::{IntoResponse, Response};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use axum::response::{IntoResponse, Redirect, Response};
 use axum_extra::extract::Form;
 use serde::Deserialize;
 
@@ -64,8 +64,12 @@ pub struct ImportTemplate {
     pub import: ImportCard,
 }
 
-/// GET /admin/import -> The Import card as it is now.
-pub async fn card(Extension(me): Extension<CurrentUser>) -> Response {
+/// GET /admin/import -> The Import card as it is now, for the card to
+/// refresh itself. Opened in the browser, it leads to the card's own tab.
+pub async fn card(Extension(me): Extension<CurrentUser>, headers: HeaderMap) -> Response {
+    if !headers.contains_key("hx-request") {
+        return Redirect::to("/admin/settings#import-export").into_response();
+    }
     ImportTemplate {
         me,
         import: ImportCard::now(),

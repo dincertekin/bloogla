@@ -560,7 +560,7 @@ pub const LANGUAGE: Language = Language {
         ("Search engines and link previews show it.", "Les moteurs de recherche et les aperçus de liens l'affichent."),
         ("Set up email", "Configurer l'e-mail"),
         ("So you hear about new comments and can reset a forgotten password.", "Pour être prévenu des nouveaux commentaires et pouvoir réinitialiser un mot de passe oublié."),
-        ("The links at the top of your site. Pick one of your pages or tags, or paste any web address.", "Les liens en haut de votre site. Choisissez l'une de vos pages ou étiquettes, ou collez n'importe quelle adresse web."),
+        ("The links at the top of your site. Pick one of your pages, categories or tags, or paste any web address.", "Les liens en haut de votre site. Choisissez l'une de vos pages, catégories ou étiquettes, ou collez n'importe quelle adresse web."),
         ("The small picture in browser tabs and bookmarks.", "La petite image dans les onglets et les favoris du navigateur."),
         ("Turn on two-factor login", "Activer la connexion en deux étapes"),
         ("What's in the picture?", "Que montre l'image ?"),

@@ -555,7 +555,7 @@ pub const LANGUAGE: Language = Language {
         ("Search engines and link previews show it.", "Arama motorları ve bağlantı önizlemeleri bunu gösterir."),
         ("Set up email", "E-postayı ayarlayın"),
         ("So you hear about new comments and can reset a forgotten password.", "Böylece yeni yorumlardan haberiniz olur ve unutulan şifreyi sıfırlayabilirsiniz."),
-        ("The links at the top of your site. Pick one of your pages or tags, or paste any web address.", "Sitenizin üstündeki bağlantılar. Sayfalarınızdan veya etiketlerinizden birini seçin ya da herhangi bir web adresi yapıştırın."),
+        ("The links at the top of your site. Pick one of your pages, categories or tags, or paste any web address.", "Sitenizin üstündeki bağlantılar. Sayfalarınızdan, kategorilerinizden veya etiketlerinizden birini seçin ya da herhangi bir web adresi yapıştırın."),
         ("The small picture in browser tabs and bookmarks.", "Tarayıcı sekmelerinde ve yer imlerinde görünen küçük resim."),
         ("Turn on two-factor login", "İki adımlı girişi açın"),
         ("What's in the picture?", "Resimde ne var?"),

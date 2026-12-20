@@ -619,7 +619,6 @@ input::-ms-clear {
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     line-height: 1;
-    animation: fade-in 0.2s ease;
 }
 
 .nav-badge[hidden] {
@@ -1448,9 +1447,11 @@ label.tag-chip:has(input:checked) {
    8. FORMS
    ============================================================ */
 
+/* Fields side by side. On a narrow screen they wrap one under the other,
+   spaced by their own margin like any other field. */
 .form-row {
     display: flex;
-    gap: 1rem;
+    column-gap: 1rem;
     flex-wrap: wrap;
 }
 
@@ -2788,12 +2789,6 @@ video.media-thumb {
     from {
         opacity: 0;
         transform: translateY(14px);
-    }
-}
-
-@keyframes fade-in {
-    from {
-        opacity: 0;
     }
 }
 

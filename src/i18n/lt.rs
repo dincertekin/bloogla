@@ -565,7 +565,7 @@ pub const LANGUAGE: Language = Language {
         ("Search engines and link previews show it.", "Jį rodo paieškos sistemos ir nuorodų peržiūros."),
         ("Set up email", "Nustatykite el. paštą"),
         ("So you hear about new comments and can reset a forgotten password.", "Kad sužinotumėte apie naujus komentarus ir galėtumėte atkurti pamirštą slaptažodį."),
-        ("The links at the top of your site. Pick one of your pages or tags, or paste any web address.", "Nuorodos svetainės viršuje. Pasirinkite vieną iš savo puslapių ar žymų arba įklijuokite bet kokį interneto adresą."),
+        ("The links at the top of your site. Pick one of your pages, categories or tags, or paste any web address.", "Nuorodos svetainės viršuje. Pasirinkite vieną iš savo puslapių, kategorijų ar žymų arba įklijuokite bet kokį interneto adresą."),
         ("The small picture in browser tabs and bookmarks.", "Mažas paveikslėlis naršyklės skirtukuose ir žymelėse."),
         ("Turn on two-factor login", "Įjunkite dviejų veiksnių prisijungimą"),
         ("What's in the picture?", "Kas pavaizduota paveikslėlyje?"),
