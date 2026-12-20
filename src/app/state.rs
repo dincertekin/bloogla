@@ -21,4 +21,6 @@ pub struct AppState {
     pub setup_code: Arc<str>,
     /// A newer Bloogla on GitHub, once the daily check found one.
     pub newer_release: crate::services::updates::NewerRelease,
+    /// Public pages kept in memory for visitors (`server/page_cache.rs`).
+    pub page_cache: Arc<crate::server::page_cache::PageCache>,
 }

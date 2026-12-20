@@ -10,6 +10,7 @@
 //! - `demo`: the demo content `cargo run` adds
 //! - `dashboard`: moving and hiding the Dashboard's boxes
 //! - `media`: uploaded pictures and their smaller WebP copies
+//! - `page_cache`: pages kept in memory for visitors
 //! - `setup_and_login`: first-run setup, signing in and out, password reset
 //! - `posts`: writing posts and what visitors see, private draft links
 //! - `redirects`: old addresses that lead to new ones
@@ -31,6 +32,7 @@ mod demo;
 mod home_page;
 mod import_export;
 mod media;
+mod page_cache;
 mod posts;
 mod redirects;
 mod restore;
@@ -143,6 +145,7 @@ impl TestSite {
         };
         crate::db::settings::invalidate();
         crate::handlers::admin::auth::clear_test_failures();
+        crate::handlers::site::analytics::forget_unsaved_views();
 
         let database = std::env::temp_dir().join(format!(
             "bloogla-test-{}.db",
@@ -158,6 +161,7 @@ impl TestSite {
             setup_pending: Arc::new(AtomicBool::new(true)),
             setup_code: SETUP_CODE.into(),
             newer_release: Default::default(),
+            page_cache: Default::default(),
         };
         let newer_release = state.newer_release.clone();
         let store = SqliteStore::new(pool.clone());
@@ -215,6 +219,19 @@ impl TestSite {
     /// Forget the cookie, like a different visitor.
     pub fn new_visitor(&mut self) {
         self.cookie = None;
+    }
+
+    /// Open `path` as a visitor's browser would: with a browser's User-Agent
+    /// and without this site's sign-in cookie (which is kept for later).
+    pub async fn get_as_visitor(&mut self, path: &str) -> Page {
+        let signed_in = self.cookie.take();
+        let request = Request::get(path).header(
+            header::USER_AGENT,
+            "Mozilla/5.0 (X11; Linux x86_64) Gecko/20100101 Firefox/140.0",
+        );
+        let page = self.send(request, Body::empty()).await;
+        self.cookie = signed_in;
+        page
     }
 
     /// Send the next requests from this address, like a request Cloudflare

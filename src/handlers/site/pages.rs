@@ -594,7 +594,14 @@ async fn render_post(
         &["templates/post.html"]
     };
     context.insert("post", &post);
-    themes::render(state, templates, context, StatusCode::OK).await
+    let mut response = themes::render(state, templates, context, StatusCode::OK).await;
+    // So a copy kept for other visitors still counts as a view of this post.
+    if !preview {
+        response
+            .extensions_mut()
+            .insert(crate::server::page_cache::ViewOf(post.id));
+    }
+    response
 }
 
 /// Permanent redirect to the public post or page currently or formerly at `slug`.

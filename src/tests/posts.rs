@@ -623,9 +623,19 @@ async fn a_site_without_an_icon_shows_bloogla_s_logo() {
     }
 
     // An icon chosen in Settings takes its place.
-    crate::db::settings::save(&site.pool, &[("site_icon", "/uploads/icon.png".into())])
-        .await
-        .unwrap();
+    site.sign_in(ADMIN_EMAIL, ADMIN_PASSWORD).await;
+    let saved = site
+        .post(
+            "/admin/settings/general",
+            &[
+                ("blog_name", "Test Blog"),
+                ("language", "en"),
+                ("site_icon", "/uploads/icon.png"),
+            ],
+        )
+        .await;
+    assert!(saved.body.contains("Saved."), "{}", saved.body);
+    site.new_visitor();
     assert!(!site.get("/").await.body.contains("logo.svg"));
     assert_eq!(
         site.get("/favicon.ico").await.location(),

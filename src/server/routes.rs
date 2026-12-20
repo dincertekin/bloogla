@@ -4,7 +4,7 @@
 //! line in the right group below. Admin routes are grouped by the least role
 //! that may use them.
 
-use super::{assets, middleware};
+use super::{assets, middleware, page_cache};
 use crate::app::state::AppState;
 use crate::content::text::url_encode;
 use crate::handlers::{admin, site};
@@ -57,9 +57,11 @@ pub fn build<S: SessionStore + Clone>(
 
     // Layers wrap everything added before them, so the last one listed runs
     // first: access log → crash guard → sessions → compression → CSRF → setup
-    // → ETag → redirects → headers.
+    // → ETag → page cache → redirects → headers. (The cache keeps pages before
+    // compression and the ETag, which are added to each copy it serves.)
     let app = with_security_headers(app, state.config.production)
         .layer(from_fn_with_state(state.clone(), middleware::redirects))
+        .layer(from_fn_with_state(state.clone(), page_cache::serve))
         .layer(from_fn(middleware::etag))
         .layer(from_fn_with_state(state.clone(), middleware::setup_guard))
         .layer(from_fn_with_state(state.clone(), middleware::csrf_guard))

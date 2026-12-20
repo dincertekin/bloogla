@@ -13,6 +13,17 @@ use tower_sessions::Session;
 /// Whether a request is a person reading the page, not a bot, a link
 /// preview, a browser prefetch, or the site's own admin.
 pub async fn is_countable_view(headers: &HeaderMap, session: &Session) -> bool {
+    if !is_a_reader(headers) {
+        return false;
+    }
+    let signed_in: Option<i64> = session.get(SESSION_USER_ID).await.unwrap_or(None);
+    signed_in.is_none()
+}
+
+/// Whether a request comes from a person's browser loading the page to read
+/// it: not a bot, a link preview or a prefetch. (Says nothing about whether
+/// they're signed in: see [`is_countable_view`].)
+pub fn is_a_reader(headers: &HeaderMap) -> bool {
     const BOT_MARKERS: &[&str] = &[
         "bot",
         "crawl",
@@ -46,12 +57,7 @@ pub async fn is_countable_view(headers: &HeaderMap, session: &Session) -> bool {
             .and_then(|v| v.to_str().ok())
             .is_some_and(|v| v.contains("prefetch") || v.contains("prerender"))
     });
-    if prefetch {
-        return false;
-    }
-
-    let signed_in: Option<i64> = session.get(SESSION_USER_ID).await.unwrap_or(None);
-    signed_in.is_none()
+    !prefetch
 }
 
 /// Host of an external referring site (`news.ycombinator.com`), if any.
@@ -98,6 +104,15 @@ pub fn record_view(post_id: i64, referrer: Option<String>) {
     *pending.posts.entry(post_id).or_default() += 1;
     if let Some(host) = referrer {
         *pending.referrers.entry(host).or_default() += 1;
+    }
+}
+
+/// Forget views not saved yet: each test site starts with none, so views
+/// counted for another test's database don't land in its own.
+#[cfg(test)]
+pub fn forget_unsaved_views() {
+    if let Ok(mut guard) = PENDING.lock() {
+        *guard = None;
     }
 }
 

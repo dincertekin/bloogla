@@ -7,6 +7,7 @@
 
 mod assets;
 mod middleware;
+pub mod page_cache;
 pub mod routes;
 mod tls;
 
@@ -80,6 +81,7 @@ pub async fn run(config: Config, pool: SqlitePool) -> Result<(), Box<dyn std::er
         setup_pending: Arc::new(AtomicBool::new(setup_code.is_some())),
         setup_code: setup_code.unwrap_or_default().into(),
         newer_release: Default::default(),
+        page_cache: Default::default(),
     };
     // Does nothing unless "Check for new versions every day" is on (Settings → Updates).
     crate::services::updates::spawn_daily_check(state.clone());
