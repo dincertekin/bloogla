@@ -35,6 +35,7 @@ news).
 | `index.html`   | The home page and search results        | Yes      |
 | `post.html`    | One post                                | Yes      |
 | `tag.html`     | Posts with a tag                        | Yes      |
+| `category.html` | Posts in a category (else `tag.html`)  | No       |
 | `page.html`    | A page (else `post.html`)               | No       |
 | `archive.html` | Every post by year, at `/archive` (else `page.html`) | No |
 | `404.html`     | "Page not found"                        | No       |
@@ -59,6 +60,7 @@ Refer to other templates by their path in the theme:
 | `menu` | The menu: a list with `label` and `url` |
 | `blog_url` | Where the posts are: `/`, or `/blog` when a page is the home page. Link "all posts" here |
 | `tags` | Tags with public posts |
+| `categories` | Categories with public posts: the site's sections, each with `name` and `slug` (link to `/category/{{ category.slug }}`). Added in Bloogla 1.5 |
 | `search_query` | What was searched for |
 | `show_views` | Whether to show view counts |
 | `seo_head` | Put `{{ seo_head \| safe }}` in `<head>`: SEO tags, the owner's code for every page (verification tags, and analytics or ads if they allow it), a `generator` tag naming Bloogla (without its version), and the formula files on pages with formulas |
@@ -66,13 +68,15 @@ Refer to other templates by their path in the theme:
 | `theme_url`, `asset_version` | Your theme's address and version |
 | `theme_options` | The [options](#theme-options) the owner chose |
 
-**Lists** (home, tag, search): `posts` (each with `post.url`; search
-results include pages) and `pagination` (`current`, `total_pages`,
-`prev_url`, `next_url`).
+**Lists** (home, tag, category, search): `posts` (each with `post.url`;
+search results include pages) and `pagination` (`current`, `total_pages`,
+`prev_url`, `next_url`). A tag's page has `tag_name`; a category's page
+has `category_name`, and `tag_name` with the same value, so themes without
+`category.html` show it with `tag.html`.
 
 **A post or page:** `post` and `content_html` (the text, as HTML). `post`
 includes `title`, `url`, `created_at` (the date, ready to show),
-`reading_time`, `tags`, `views`, `author_name` and the cover: `cover_image`,
+`reading_time`, `tags`, `categories` (since 1.5), `views`, `author_name` and the cover: `cover_image`,
 `cover_width`, `cover_height`, and `cover_small` and `cover_thumb` (800 and
 400 pixels wide, for `srcset`).
 

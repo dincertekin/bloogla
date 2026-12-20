@@ -46,7 +46,7 @@
         </a>
         {% endif %}
         <div class="kicker">
-            {% if lead.tags %}<span class="topic">{{ lead.tags[0].name }}</span>{% endif %}
+            {% if lead.categories %}<span class="topic">{{ lead.categories[0].name }}</span>{% elif lead.tags %}<span class="topic">{{ lead.tags[0].name }}</span>{% endif %}
             <time>{{ lead.created_at }}</time>
         </div>
         <h2><a href="{{ lead.url }}">{{ lead.title }}</a></h2>
@@ -57,7 +57,7 @@
         {% for post in briefs %}
         <article class="brief">
             <div class="kicker">
-                {% if post.tags %}<span class="topic">{{ post.tags[0].name }}</span>{% endif %}
+                {% if post.categories %}<span class="topic">{{ post.categories[0].name }}</span>{% elif post.tags %}<span class="topic">{{ post.tags[0].name }}</span>{% endif %}
                 <time>{{ post.created_at }}</time>
             </div>
             <h3><a href="{{ post.url }}">{{ post.title }}</a></h3>

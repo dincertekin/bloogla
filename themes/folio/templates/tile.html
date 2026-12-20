@@ -14,6 +14,6 @@
     {% endif %}
     <a class="tile-title" href="{{ post.url }}">{{ post.title }}</a>
     <div class="meta">
-        {% if post.tags %}<span class="topic">{{ post.tags[0].name }}</span> &middot; {% endif %}<time>{{ post.created_at }}</time>
+        {% if post.categories %}<span class="topic">{{ post.categories[0].name }}</span> &middot; {% elif post.tags %}<span class="topic">{{ post.tags[0].name }}</span> &middot; {% endif %}<time>{{ post.created_at }}</time>
     </div>
 </article>

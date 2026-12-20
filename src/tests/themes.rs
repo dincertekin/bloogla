@@ -56,8 +56,15 @@ async fn every_bundled_theme_shows_every_page() {
             activated.body
         );
 
-        // Enough posts for a second page (10 per page), with tags, code and
-        // a cover picture; and a standalone page.
+        // Enough posts for a second page (10 per page), with a category,
+        // tags, code and a cover picture; and a standalone page.
+        site.post("/admin/categories/new", &[("name", "News")])
+            .await;
+        let news: i64 = sqlx::query_scalar("SELECT id FROM categories WHERE slug = 'news'")
+            .fetch_one(&site.pool)
+            .await
+            .unwrap();
+        let news = news.to_string();
         for n in 1..=12 {
             let title = format!("Post number {n}");
             let saved = site
@@ -71,6 +78,7 @@ async fn every_bundled_theme_shows_every_page() {
                         ),
                         ("status", "published"),
                         ("new_tags", "Travel, Food"),
+                        ("category_ids", news.as_str()),
                         ("cover_image", "https://example.com/cover.jpg"),
                     ],
                 )
@@ -93,6 +101,7 @@ async fn every_bundled_theme_shows_every_page() {
             "/?page=2",
             "/post/post-number-3",
             "/tag/travel",
+            "/category/news",
             "/search?q=post",
             "/about",
             "/archive",

@@ -201,11 +201,21 @@ async fn a_wordpress_site_comes_in_with_its_addresses() {
         count(&site, "SELECT COUNT(DISTINCT author_id) FROM posts").await,
         1
     );
-    // The category is a tag; only the approved comment came along.
+    // The category is a category, not a tag; only the approved comment
+    // came along.
     assert_eq!(
-        count(&site, "SELECT COUNT(*) FROM tags WHERE name = 'Desserts'").await,
+        count(
+            &site,
+            "SELECT COUNT(*) FROM categories WHERE name = 'Desserts'"
+        )
+        .await,
         1
     );
+    assert_eq!(
+        count(&site, "SELECT COUNT(*) FROM post_categories").await,
+        1
+    );
+    assert_eq!(count(&site, "SELECT COUNT(*) FROM tags").await, 0);
     assert_eq!(count(&site, "SELECT COUNT(*) FROM comments").await, 1);
 
     // A backup was saved first.
@@ -222,8 +232,9 @@ async fn a_wordpress_site_comes_in_with_its_addresses() {
     assert_eq!(site.get("/our-story/").await.location(), "/our-story");
     assert_eq!(
         site.get("/category/desserts/").await.location(),
-        "/tag/desserts"
+        "/category/desserts"
     );
+    assert_eq!(site.get("/category/desserts").await.status, StatusCode::OK);
     assert_eq!(
         site.get("/2024/05/nothing-here/").await.status,
         StatusCode::NOT_FOUND
@@ -256,7 +267,7 @@ async fn a_second_click_on_import_brings_nothing_in_twice() {
     assert_eq!(count(&site, "SELECT COUNT(*) FROM posts").await, posts);
 }
 
-/// A site with a post (tag, comment, cover image), a draft and a page.
+/// A site with a post (category, tag, comment, cover image), a draft and a page.
 async fn site_to_export() -> TestSite {
     let mut site = TestSite::with_owner().await;
     site.publish("Spring menu", "published").await;
@@ -278,6 +289,8 @@ async fn site_to_export() -> TestSite {
         "UPDATE posts SET cover_image = '/uploads/menu.jpg', content = 'See ![menu](/uploads/menu.jpg)' WHERE slug = 'spring-menu'",
         "INSERT INTO tags (name, slug) VALUES ('Seasonal', 'seasonal')",
         "INSERT INTO post_tags (post_id, tag_id) SELECT p.id, t.id FROM posts p, tags t WHERE p.slug = 'spring-menu'",
+        "INSERT INTO categories (name, slug) VALUES ('Recipes', 'recipes')",
+        "INSERT INTO post_categories (post_id, category_id) SELECT p.id, c.id FROM posts p, categories c WHERE p.slug = 'spring-menu'",
         "INSERT INTO comments (post_id, author_name, content, status) SELECT id, 'Reader', 'Yum', 'approved' FROM posts WHERE slug = 'spring-menu'",
         "INSERT INTO comments (post_id, author_name, content, status) SELECT id, 'Spammer', 'Buy', 'pending' FROM posts WHERE slug = 'spring-menu'",
     ] {
@@ -304,6 +317,7 @@ async fn the_wordpress_file_brings_everything_back_in() {
     let post = find("spring-menu");
     assert_eq!(post.status, "publish");
     assert_eq!(post.tags, ["Seasonal"]);
+    assert_eq!(post.categories, ["Recipes"]);
     assert_eq!(post.comments.len(), 1, "only approved comments");
     // Images have full addresses, so WordPress can fetch them.
     assert!(post.content.contains("/uploads/menu.jpg"));
@@ -320,7 +334,14 @@ async fn the_wordpress_file_brings_everything_back_in() {
 
     // And back in through the import, into the same site emptied. (A test
     // can't open a second site: test sites take turns.)
-    for table in ["comments", "post_tags", "tags", "posts"] {
+    for table in [
+        "comments",
+        "post_tags",
+        "tags",
+        "post_categories",
+        "categories",
+        "posts",
+    ] {
         sqlx::query(&format!("DELETE FROM {table}"))
             .execute(&site.pool)
             .await
@@ -347,6 +368,14 @@ async fn the_wordpress_file_brings_everything_back_in() {
         count(&site, "SELECT COUNT(*) FROM tags WHERE name = 'Seasonal'").await,
         1
     );
+    assert_eq!(
+        count(
+            &site,
+            "SELECT COUNT(*) FROM categories WHERE name = 'Recipes'"
+        )
+        .await,
+        1
+    );
 }
 
 #[tokio::test]
@@ -369,7 +398,7 @@ async fn markdown_files_come_with_their_images() {
     };
     let post = read("posts/spring-menu.md");
     assert!(post.starts_with("---\ntitle: \"Spring menu\"\n"), "{post}");
-    assert!(post.contains("tags: [\"Seasonal\"]"));
+    assert!(post.contains("categories: [\"Recipes\"]\ntags: [\"Seasonal\"]"));
     assert!(post.contains("cover: \"/uploads/menu.jpg\""));
     assert!(post.ends_with("See ![menu](/uploads/menu.jpg)\n"));
     assert!(read("posts/half-written.md").contains("draft: true"));

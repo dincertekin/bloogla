@@ -4,6 +4,7 @@
 //! automatically on start.
 
 pub mod analytics;
+pub mod categories;
 pub mod comments;
 pub mod media;
 pub mod messages;

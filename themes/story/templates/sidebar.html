@@ -7,12 +7,22 @@
         <p class="widget-text">{{ blog_description }}</p>
     </section>
     {% endif %}
+    {% if categories %}
+    <section class="widget">
+        <h2 class="widget-title">{{ t.categories }}</h2>
+        <div class="topics">
+            {% for category in categories %}
+            <a href="/category/{{ category.slug }}" class="topic{% if category_name is defined and category.name == category_name %} active{% endif %}">{{ category.name }}</a>
+            {% endfor %}
+        </div>
+    </section>
+    {% endif %}
     {% if tags %}
     <section class="widget">
         <h2 class="widget-title">{{ t.tags }}</h2>
         <div class="topics">
             {% for tag in tags %}
-            <a href="/tag/{{ tag.slug }}" class="topic{% if tag_name is defined and tag.name == tag_name %} active{% endif %}">{{ tag.name }}</a>
+            <a href="/tag/{{ tag.slug }}" class="topic{% if category_name is not defined and tag_name is defined and tag.name == tag_name %} active{% endif %}">{{ tag.name }}</a>
             {% endfor %}
         </div>
     </section>

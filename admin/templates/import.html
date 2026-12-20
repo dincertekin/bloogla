@@ -10,11 +10,12 @@
     <p style="margin-bottom: 0.25rem">
         {{ me.count(summary.posts, "{n} post", "{n} posts") }} ·
         {{ me.count(summary.pages, "{n} page", "{n} pages") }} ·
+        {{ me.count(summary.categories, "{n} category", "{n} categories") }} ·
         {{ me.count(summary.tags, "{n} tag", "{n} tags") }} ·
         {{ me.count(summary.comments, "{n} comment", "{n} comments") }} ·
         {{ me.count(summary.images, "{n} image", "{n} images") }}
     </p>
-    <p class="form-hint">{{ me.t("Drafts stay drafts, and scheduled posts keep their date. WordPress categories become tags.") }}</p>
+    <p class="form-hint">{{ me.t("Drafts stay drafts, and scheduled posts keep their date.") }}</p>
 
     {% if !summary.authors.is_empty() %}
     <h3 class="import-heading">{{ me.t("Who wrote them") }}</h3>
@@ -109,6 +110,7 @@
         {{ me.tv("Imported from {title}:", report.site_title) }}
         {{ me.count(report.posts, "{n} post", "{n} posts") }} ·
         {{ me.count(report.pages, "{n} page", "{n} pages") }} ·
+        {{ me.count(report.categories, "{n} category", "{n} categories") }} ·
         {{ me.count(report.tags, "{n} tag", "{n} tags") }} ·
         {{ me.count(report.comments, "{n} comment", "{n} comments") }} ·
         {{ me.count(report.images, "{n} image", "{n} images") }}

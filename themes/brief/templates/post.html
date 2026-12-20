@@ -6,7 +6,7 @@
 <article class="single h-entry">
     <header class="single-header">
         <div class="kicker">
-            {% if post.tags %}<a class="topic p-category" href="/tag/{{ post.tags[0].slug }}">{{ post.tags[0].name }}</a>{% endif %}
+            {% if post.categories %}<a class="topic p-category" href="/category/{{ post.categories[0].slug }}">{{ post.categories[0].name }}</a>{% elif post.tags %}<a class="topic p-category" href="/tag/{{ post.tags[0].slug }}">{{ post.tags[0].name }}</a>{% endif %}
             <time class="dt-published" datetime="{{ post.published_at }}">{{ post.created_at }}</time>
         </div>
         <h1 class="single-title p-name"><a class="u-url" href="{{ base_url }}{{ post.url }}">{{ post.title }}</a></h1>

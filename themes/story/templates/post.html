@@ -35,8 +35,11 @@
         {{ content_html | safe }}
     </div>
 
-    {% if post.tags %}
+    {% if post.categories or post.tags %}
     <div class="topics story-topics">
+        {% for category in post.categories %}
+        <a href="/category/{{ category.slug }}" class="topic p-category">{{ category.name }}</a>
+        {% endfor %}
         {% for tag in post.tags %}
         <a href="/tag/{{ tag.slug }}" class="topic p-category">{{ tag.name }}</a>
         {% endfor %}

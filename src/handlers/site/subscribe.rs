@@ -241,6 +241,7 @@ async fn message_page_html(
         trashed_at: None,
         reading_time: 0,
         tags: Vec::new(),
+        categories: Vec::new(),
         url: String::new(),
     };
     let mut context = base_context(state, &site).await;

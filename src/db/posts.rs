@@ -309,6 +309,26 @@ pub async fn newest_listed_with_tag(pool: &SqlitePool, tag_id: i64, limit: i64) 
     )
 }
 
+/// The newest listed posts in one category, for that category's feed.
+pub async fn newest_listed_in_category(
+    pool: &SqlitePool,
+    category_id: i64,
+    limit: i64,
+) -> Vec<Post> {
+    or_log(
+        sqlx::query_as::<_, Post>(&format!(
+            "{POST_SELECT} WHERE {LISTED_POST_FILTER}
+               AND id IN (SELECT post_id FROM post_categories WHERE category_id = ?)
+             {NEWEST_FIRST} LIMIT ?"
+        ))
+        .bind(category_id)
+        .bind(limit)
+        .fetch_all(pool)
+        .await,
+        "category feed posts",
+    )
+}
+
 /// Whether a post is to be emailed to subscribers (the editor's checkbox),
 /// and whether it already was: `(ticked, sent)`.
 pub async fn email_state(pool: &SqlitePool, id: i64) -> (bool, bool) {
@@ -577,12 +597,14 @@ pub async fn set_content_and_cover(pool: &SqlitePool, id: i64, content: &str, co
     }
 }
 
-/// Fill in `tags` for several posts with one query.
-pub async fn load_tags(pool: &SqlitePool, posts: &mut [Post]) {
+/// Fill in `tags` and `categories` for several posts, with one query each.
+pub async fn load_tags_and_categories(pool: &SqlitePool, posts: &mut [Post]) {
     let ids: Vec<i64> = posts.iter().map(|p| p.id).collect();
     let mut tag_map = tags::for_posts(pool, &ids).await;
+    let mut category_map = crate::db::categories::for_posts(pool, &ids).await;
     for post in posts {
         post.tags = tag_map.remove(&post.id).unwrap_or_default();
+        post.categories = category_map.remove(&post.id).unwrap_or_default();
     }
 }
 
@@ -671,6 +693,7 @@ pub async fn create(
 
     let tag_ids = tags::with_new(pool, &form.tag_ids, &form.new_tags).await;
     tags::set_for_post(pool, id, &tag_ids).await;
+    crate::db::categories::set_for_post(pool, id, &form.category_ids).await;
     Ok(id)
 }
 
@@ -748,6 +771,7 @@ pub async fn update(
 
     let tag_ids = tags::with_new(pool, &form.tag_ids, &form.new_tags).await;
     tags::set_for_post(pool, id, &tag_ids).await;
+    crate::db::categories::set_for_post(pool, id, &form.category_ids).await;
     Ok(())
 }
 

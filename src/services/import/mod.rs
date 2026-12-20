@@ -13,7 +13,7 @@ use crate::app::state::AppState;
 use crate::content::text::{slugify, url_decode};
 use crate::db::comments::{self, NewComment};
 use crate::db::posts::{self, ImportedPost};
-use crate::db::{tags, users};
+use crate::db::{categories, tags, users};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Mutex;
@@ -62,6 +62,7 @@ pub struct Summary {
     pub site: String,
     pub posts: i64,
     pub pages: i64,
+    pub categories: i64,
     pub tags: i64,
     /// Approved comments.
     pub comments: i64,
@@ -120,6 +121,7 @@ pub struct Report {
     pub site_title: String,
     pub posts: i64,
     pub pages: i64,
+    pub categories: i64,
     pub tags: i64,
     pub comments: i64,
     pub images: i64,
@@ -259,6 +261,7 @@ async fn summarize(state: &AppState, export: &Export) -> Summary {
         ..Summary::default()
     };
     let mut tag_names: Vec<&str> = Vec::new();
+    let mut category_names: Vec<&str> = Vec::new();
     let mut images_on_site: Vec<String> = Vec::new();
     let mut slugs_in_file: Vec<String> = Vec::new();
     let mut posts_by_login: HashMap<&str, i64> = HashMap::new();
@@ -284,6 +287,11 @@ async fn summarize(state: &AppState, export: &Export) -> Summary {
                 tag_names.push(tag);
             }
         }
+        for category in &item.categories {
+            if !category_names.contains(&category.as_str()) {
+                category_names.push(category);
+            }
+        }
         summary.comments += item.comments.iter().filter(|c| brings(c)).count() as i64;
         for url in images_of(item, &covers) {
             let full = images::full_size(&url);
@@ -295,6 +303,7 @@ async fn summarize(state: &AppState, export: &Export) -> Summary {
         }
     }
     summary.tags = tag_names.len() as i64;
+    summary.categories = category_names.len() as i64;
     summary.images = images_on_site.len() as i64;
 
     for author in &export.authors {
@@ -433,12 +442,13 @@ async fn run(
         return report;
     }
 
-    // Posts, pages and their tags.
+    // Posts, pages and their categories and tags.
     progress(|p| p.step = Step::Posts);
     let authors = authors_here(state, &export, owner_id).await;
     let covers = covers(&export);
     let mut imported: Vec<Imported> = Vec::new();
     let mut tag_names: Vec<String> = Vec::new();
+    let mut category_names: Vec<String> = Vec::new();
     for item in importable(&export) {
         let slug = slug_for(item);
         if is_taken(state, &slug).await {
@@ -463,6 +473,11 @@ async fn run(
                         tag_names.push(tag.clone());
                     }
                 }
+                for category in &item.categories {
+                    if !category_names.contains(category) {
+                        category_names.push(category.clone());
+                    }
+                }
                 let (posts_now, pages_now, tags_now) =
                     (report.posts, report.pages, tag_names.len() as i64);
                 progress(|p| {
@@ -483,6 +498,7 @@ async fn run(
         }
     }
     report.tags = tag_names.len() as i64;
+    report.categories = category_names.len() as i64;
 
     if copy_images {
         progress(|p| p.step = Step::Images);
@@ -519,7 +535,7 @@ async fn authors_here(state: &AppState, export: &Export, owner_id: i64) -> HashM
     here
 }
 
-/// Save one post or page with its tags. Gives back its new id.
+/// Save one post or page with its categories and tags. Gives back its new id.
 async fn insert_post(
     state: &AppState,
     item: &Item,
@@ -547,6 +563,8 @@ async fn insert_post(
 
     let tag_ids = tags::with_new(&state.pool, &[], &[item.tags.join(",")]).await;
     tags::set_for_post(&state.pool, id, &tag_ids).await;
+    let category_ids = categories::ids_for_names(&state.pool, &item.categories).await;
+    categories::set_for_post(&state.pool, id, &category_ids).await;
 
     // A WordPress address Bloogla had to change (`künefe` → `kunefe`) still
     // leads here: old links end with it (see `site::pages::fallback`).

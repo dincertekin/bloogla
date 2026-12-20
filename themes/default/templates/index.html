@@ -36,7 +36,7 @@
     </a>
     {% endif %}
     <div class="featured-text">
-        {% if post.tags %}<a class="topic" href="/tag/{{ post.tags[0].slug }}">{{ post.tags[0].name }}</a>{% endif %}
+        {% if post.categories %}<a class="topic" href="/category/{{ post.categories[0].slug }}">{{ post.categories[0].name }}</a>{% elif post.tags %}<a class="topic" href="/tag/{{ post.tags[0].slug }}">{{ post.tags[0].name }}</a>{% endif %}
         <h2 class="featured-title"><a href="{{ post.url }}">{{ post.title }}</a></h2>
         <div class="featured-excerpt">{{ post.content | safe }}</div>
         <div class="meta">

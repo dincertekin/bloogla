@@ -1,0 +1,12 @@
+{% extends "templates/layout.html" %}
+
+{% block title %}{{ t.category_category | replace(from="{category}", to=category_name) }} - {{ blog_name }}{% endblock %}
+
+{% block content %}
+<h1 class="page-title">{{ t.posts_in_category | replace(from="{category}", to=category_name) }}</h1>
+
+{% include "templates/entries.html" %}
+{% if not posts %}<p class="empty-state">{{ t.no_posts_in_category | replace(from="{category}", to=category_name) }}</p>{% endif %}
+
+{% include "templates/pagination.html" %}
+{% endblock %}

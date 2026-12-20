@@ -11,7 +11,7 @@ use crate::content::text::{
 };
 use crate::db::posts::{self, LISTED_POST_FILTER, PUBLIC_POST_FILTER};
 use crate::db::settings::{self, CommentMode, Settings};
-use crate::db::tags;
+use crate::db::{categories, tags};
 use crate::server::routes::post_path;
 use crate::services::themes;
 
@@ -341,6 +341,7 @@ pub async fn archive(
         trashed_at: None,
         reading_time: 0,
         tags: Vec::new(),
+        categories: Vec::new(),
         url: "/archive".to_string(),
     };
 
@@ -413,6 +414,71 @@ pub async fn tag(
     themes::render(&state, &["templates/tag.html"], context, StatusCode::OK).await
 }
 
+/// GET /category/:slug -> Posts in a category.
+///
+/// Before categories existed, imported WordPress categories became tags,
+/// and their old `/category/...` addresses led to the tag. When there is no
+/// such category, that tag's page still answers.
+pub async fn category(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+    Query(query): Query<ListingQuery>,
+) -> Response {
+    let Some(category) = categories::find_listed_by_slug(&state.pool, &slug).await else {
+        if let Some(tag) = tags::find_listed_by_slug(&state.pool, &slug).await {
+            let address = format!("/tag/{}", url_encode(&tag.slug));
+            return Redirect::permanent(&address).into_response();
+        }
+        return not_found(&state).await;
+    };
+
+    let site = settings::load(&state.pool).await;
+    let base_path = format!("/category/{}", url_encode(&category.slug));
+    let Some((posts, pagination)) = fetch_listing(
+        &state,
+        &site,
+        LISTED_POST_FILTER,
+        "AND id IN (SELECT pc.post_id FROM post_categories pc
+                    JOIN categories c ON c.id = pc.category_id WHERE c.slug = ?)",
+        &[&category.slug],
+        query.page,
+        |p| with_page(&base_path, p),
+    )
+    .await
+    else {
+        return not_found(&state).await;
+    };
+
+    let mut context = base_context(&state, &site).await;
+    let address = with_page(&base_path, query.page.unwrap_or(1));
+    let mut head = listing_head(
+        &state,
+        &site,
+        &category.name,
+        &site.language.tv2(
+            "Posts in {category} on {site}.",
+            &category.name,
+            &site.blog_name,
+        ),
+        &address,
+    );
+    head.push_str(&format!(
+        "<link rel=\"alternate\" type=\"application/rss+xml\" title=\"{}\" href=\"{}{}\">\n",
+        escape_html(&format!("{} · {}", category.name, site.blog_name)),
+        escape_html(&state.config.base_url),
+        escape_html(&super::feeds::category_feed_path(&category.slug)),
+    ));
+    context.insert("seo_head", &head);
+    context.insert("category_name", &category.name);
+    // Themes made before categories draw this page with their tag page.
+    context.insert("tag_name", &category.name);
+    context.insert("posts", &posts);
+    context.insert("pagination", &pagination);
+
+    let templates = ["templates/category.html", "templates/tag.html"];
+    themes::render(&state, &templates, context, StatusCode::OK).await
+}
+
 /// GET /search?q=... -> Full-text search, shown with the home page template.
 pub async fn search(State(state): State<AppState>, Query(query): Query<SearchQuery>) -> Response {
     let search_term = query.q.unwrap_or_default().trim().to_string();
@@ -452,14 +518,21 @@ pub async fn search(State(state): State<AppState>, Query(query): Query<SearchQue
 ///
 /// Old WordPress addresses end with the post's name (`/2024/05/lemon-cake/`,
 /// `/lemon-cake/`) or a category's (`/category/desserts/`). After an import
-/// they lead to the post or tag here instead of "not found", which keeps
+/// they lead to the post, category or tag here instead of "not found", which keeps
 /// visitors and search rankings.
 pub async fn fallback(State(state): State<AppState>, method: Method, uri: Uri) -> Response {
     if method == Method::GET {
         let mut parts = uri.path().trim_end_matches('/').rsplit('/');
         if let Some(last) = parts.next().filter(|part| !part.is_empty()) {
             let last = url_decode(last);
-            if matches!(parts.next(), Some("category" | "tag")) {
+            let kind = parts.next();
+            if kind == Some("category") {
+                if let Some(category) = categories::find_listed_by_slug(&state.pool, &last).await {
+                    let address = format!("/category/{}", url_encode(&category.slug));
+                    return Redirect::permanent(&address).into_response();
+                }
+            }
+            if matches!(kind, Some("category" | "tag")) {
                 if let Some(tag) = tags::find_listed_by_slug(&state.pool, &last).await {
                     let address = format!("/tag/{}", url_encode(&tag.slug));
                     return Redirect::permanent(&address).into_response();
@@ -509,7 +582,7 @@ async fn render_post(
     );
     let description = excerpt(&post.content, META_DESCRIPTION_CHARS);
     post.reading_time = reading_time(&post.content);
-    posts::load_tags(&state.pool, std::slice::from_mut(&mut post)).await;
+    posts::load_tags_and_categories(&state.pool, std::slice::from_mut(&mut post)).await;
 
     let path = if post.is_page && site.home_page == Some(post.id) {
         "/".to_string()
@@ -678,7 +751,7 @@ async fn as_cards(state: &AppState, site: &Settings, posts: &mut [Post]) {
         // Themes print the excerpt with `| safe`, so it must be escaped here.
         post.content = escape_html(&excerpt(&post.content, EXCERPT_CHARS));
     }
-    posts::load_tags(&state.pool, posts).await;
+    posts::load_tags_and_categories(&state.pool, posts).await;
 }
 
 /// Add `page=N` to a URL, leaving it out for the first page.

@@ -1,0 +1,18 @@
+{% extends "templates/layout.html" %}
+
+{% block title %}{{ t.category_category | replace(from="{category}", to=category_name) }} - {{ blog_name }}{% endblock %}
+
+{% block content %}
+{# A category is a newspaper section. #}
+<header class="section-header">
+    <h1 class="section-name">{{ category_name }}</h1>
+</header>
+
+{% for post in posts %}
+{% include "templates/river_item.html" %}
+{% else %}
+<p class="empty-state">{{ t.no_posts_in_category | replace(from="{category}", to=category_name) }}</p>
+{% endfor %}
+
+{% include "templates/pagination.html" %}
+{% endblock %}

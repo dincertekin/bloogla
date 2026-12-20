@@ -13,7 +13,7 @@
     <div class="story">
         <header class="story-header">
             <div class="meta">
-                {% if post.tags %}<a class="topic p-category" href="/tag/{{ post.tags[0].slug }}">{{ post.tags[0].name }}</a> &middot; {% endif %}
+                {% if post.categories %}<a class="topic p-category" href="/category/{{ post.categories[0].slug }}">{{ post.categories[0].name }}</a> &middot; {% elif post.tags %}<a class="topic p-category" href="/tag/{{ post.tags[0].slug }}">{{ post.tags[0].name }}</a> &middot; {% endif %}
                 <time class="dt-published" datetime="{{ post.published_at }}">{{ post.created_at }}</time>
                 {% if post.author_name %}&middot; {{ t.by_name | replace(from="{name}", to=post.author_name) }}{% endif %}
             </div>

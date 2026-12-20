@@ -5,7 +5,7 @@ use crate::app::models::Post;
 use crate::app::state::AppState;
 use crate::content::markdown::excerpt;
 use crate::content::text::{escape_html, to_iso8601, to_rfc2822, url_encode};
-use crate::db::{posts, settings, tags};
+use crate::db::{categories, posts, settings, tags};
 use crate::handlers::site::not_found;
 use crate::server::routes::post_path;
 
@@ -59,6 +59,35 @@ pub async fn tag_rss(State(state): State<AppState>, Path(slug): Path<String>) ->
 /// Address of a tag's feed, percent-encoded like the tag page's.
 pub fn tag_feed_path(slug: &str) -> String {
     format!("/tag/{}/rss.xml", url_encode(slug))
+}
+
+/// GET /category/:slug/rss.xml -> The feed of one category.
+pub async fn category_rss(State(state): State<AppState>, Path(slug): Path<String>) -> Response {
+    let Some(category) = categories::find_listed_by_slug(&state.pool, &slug).await else {
+        return not_found(&state).await;
+    };
+    let posts = posts::newest_listed_in_category(&state.pool, category.id, FEED_SIZE).await;
+    let site = settings::load(&state.pool).await;
+    let title = format!("{} · {}", category.name, site.blog_name);
+    let description = site.language.tv2(
+        "Posts in {category} on {site}.",
+        &category.name,
+        &site.blog_name,
+    );
+    let xml = feed(
+        &state,
+        posts,
+        &title,
+        &description,
+        &category_feed_path(&category.slug),
+    )
+    .await;
+    (XML, xml).into_response()
+}
+
+/// Address of a category's feed, percent-encoded like the category page's.
+pub fn category_feed_path(slug: &str) -> String {
+    format!("/category/{}/rss.xml", url_encode(slug))
 }
 
 /// An RSS 2.0 document for `posts`. `self_path` is the feed's own address.
@@ -153,6 +182,20 @@ pub async fn sitemap(State(state): State<AppState>) -> Response {
                 <loc>{loc}</loc>
                 <lastmod>{lastmod}</lastmod>
                 <priority>0.8</priority>
+            </url>"#
+        ));
+    }
+
+    // Categories are the site's sections, worth finding on their own.
+    for category in categories::listed(&state.pool).await {
+        let loc = escape_html(&format!(
+            "{base_url}/category/{}",
+            url_encode(&category.slug)
+        ));
+        urls.push_str(&format!(
+            r#"<url>
+                <loc>{loc}</loc>
+                <priority>0.6</priority>
             </url>"#
         ));
     }

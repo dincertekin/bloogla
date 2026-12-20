@@ -153,7 +153,7 @@ Both are in **Settings → Import & export**.
 2. In Bloogla, choose the file and click **Check file**. You see what's in it before anything changes.
 3. Click **Import**. Bloogla saves a backup first, then imports in the background.
 
-What comes along: posts, pages, drafts, tags (categories become tags),
+What comes along: posts, pages, drafts, categories, tags,
 approved comments, and the images on your old site (copied into Media).
 People are matched by email; posts by someone who isn't here go to you.
 

@@ -1,0 +1,24 @@
+{% extends "templates/layout.html" %}
+
+{% block title %}{{ t.category_category | replace(from="{category}", to=category_name) }} - {{ blog_name }}{% endblock %}
+
+{% block content %}
+<header class="topic-header">
+    <p class="topic-label">{{ t.categories }}</p>
+    <h1 class="topic-title">{{ category_name }}</h1>
+</header>
+
+<div class="feed-layout{% if theme_options.show_sidebar %}{% else %} no-sidebar{% endif %}">
+    <section class="feed">
+        {% for post in posts %}
+        {% include "templates/post_card.html" %}
+        {% else %}
+        <p class="empty-state">{{ t.no_posts_in_category | replace(from="{category}", to=category_name) }}</p>
+        {% endfor %}
+
+        {% include "templates/pagination.html" %}
+    </section>
+
+    {% if theme_options.show_sidebar %}{% include "templates/sidebar.html" %}{% endif %}
+</div>
+{% endblock %}

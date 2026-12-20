@@ -156,6 +156,20 @@
                     value="{% if let Some(cover) = post.cover_image %}{{ cover }}{% endif %}" />
             </section>
 
+            {% if !post.is_page && !category_checkboxes.is_empty() %}
+            <section class="card panel">
+                <h2 class="panel-title" id="categories-title">{{ me.t("Categories") }}</h2>
+                <div class="tag-list" id="category-chips" role="group" aria-labelledby="categories-title" data-live>
+                    {% for (category, checked) in category_checkboxes %}
+                    <label class="tag-chip">
+                        <input type="checkbox" name="category_ids" value="{{ category.id }}" {% if checked %}checked{% endif %} />
+                        {{ category.name }}
+                    </label>
+                    {% endfor %}
+                </div>
+            </section>
+            {% endif %}
+
             {% if !post.is_page %}
             <section class="card panel">
                 <h2 class="panel-title">{{ me.t("Tags") }}</h2>

@@ -35,10 +35,11 @@ fn site_description(site: &Settings) -> String {
     }
 }
 
-/// Context every theme template receives: site info, menu, tags and default
+/// Context every theme template receives: site info, menu, tags, categories and default
 /// SEO tags.
 async fn base_context(state: &AppState, site: &Settings) -> tera::Context {
     let tags = crate::db::tags::listed(&state.pool).await;
+    let categories = crate::db::categories::listed(&state.pool).await;
     let seo_head = seo_head(
         state,
         site,
@@ -58,6 +59,7 @@ async fn base_context(state: &AppState, site: &Settings) -> tera::Context {
     context.insert("base_url", &state.config.base_url);
     context.insert("menu", &site.menu());
     context.insert("tags", &tags);
+    context.insert("categories", &categories);
     context.insert("search_query", "");
     // Where the list of posts is: `/blog` when a page is the home page.
     let blog_url = if site.home_page.is_some() {

@@ -112,6 +112,8 @@ fn public_routes() -> Router<AppState> {
             "/unsubscribe/{token}",
             get(site::subscribe::unsubscribe_page).post(site::subscribe::unsubscribe),
         )
+        .route("/category/{slug}", get(site::pages::category))
+        .route("/category/{slug}/rss.xml", get(site::feeds::category_rss))
         .route("/tag/{slug}", get(site::pages::tag))
         .route("/tag/{slug}/rss.xml", get(site::feeds::tag_rss))
         .route("/preview/{token}", get(site::pages::preview))
@@ -244,6 +246,9 @@ fn admin_routes(state: &AppState) -> Result<Router<AppState>, String> {
         )
         .route("/admin/pages/bulk", post(admin::posts::bulk))
         .route("/admin/pages/trash", delete(admin::posts::empty_page_trash))
+        .route("/admin/categories", get(admin::categories::page))
+        .route("/admin/categories/new", post(admin::categories::create))
+        .route("/admin/categories/{id}", delete(admin::categories::delete))
         .route("/admin/tags", get(admin::tags::page))
         .route("/admin/tags/new", post(admin::tags::create))
         .route("/admin/tags/{id}", delete(admin::tags::delete))

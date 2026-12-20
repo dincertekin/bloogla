@@ -1,0 +1,30 @@
+{% extends "templates/layout.html" %}
+
+{% block title %}{{ t.category_category | replace(from="{category}", to=category_name) }} - {{ blog_name }}{% endblock %}
+
+{% block content %}
+<header>
+    <h1 class="page-title">{% set category_escaped = category_name | escape %}{% set category_html = '<span class="tag-highlight">' ~ category_escaped ~ '</span>' %}{{ t.posts_in_category | replace(from="{category}", to=category_html) | safe }}</h1>
+</header>
+
+<div class="card-grid">
+    {% for post in posts %}
+    {% include "templates/post_card.html" %}
+    {% else %}
+    <p class="empty-state">{{ t.no_posts_in_category | replace(from="{category}", to=category_name) }}</p>
+    {% endfor %}
+</div>
+
+{% include "templates/pagination.html" %}
+
+{% if categories | length > 1 %}
+<section class="topics" aria-labelledby="topics-title">
+    <h2 id="topics-title">{{ t.categories }}</h2>
+    <ul class="tag-list">
+        {% for category in categories %}
+        <li><a href="/category/{{ category.slug }}"{% if category.name == category_name %} class="active" aria-current="page"{% endif %}>{{ category.name }}</a></li>
+        {% endfor %}
+    </ul>
+</section>
+{% endif %}
+{% endblock %}

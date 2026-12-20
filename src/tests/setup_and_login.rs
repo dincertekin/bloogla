@@ -143,6 +143,7 @@ async fn every_admin_screen_opens() {
         "/admin/pages",
         "/admin/media",
         "/admin/comments",
+        "/admin/categories",
         "/admin/tags",
         "/admin/themes/default/options",
         "/admin/users",

@@ -53,13 +53,42 @@ pub struct Item {
     pub date_local: String,
     /// The author's WordPress user name.
     pub author_login: String,
-    /// Category and tag names.
+    /// Tag names.
     pub tags: Vec<String>,
+    /// Category names, without WordPress's "Uncategorized".
+    pub categories: Vec<String>,
     /// The cover image: the WordPress id of an attachment item.
     pub cover_id: Option<i64>,
     /// For attachments: where the file is.
     pub attachment_url: String,
     pub comments: Vec<Comment>,
+}
+
+/// What a `<category>` element of a post names.
+#[derive(Clone, Copy, PartialEq)]
+enum Term {
+    Category,
+    Tag,
+}
+
+/// The kind of a `<category>` element, from its `domain`, or `None` for one
+/// to skip: post formats, and "Uncategorized", which WordPress gives every
+/// post without a category.
+fn term_of(start: &quick_xml::events::BytesStart) -> Option<Term> {
+    let mut term = None;
+    let mut uncategorized = false;
+    for attribute in start.attributes().flatten() {
+        match (attribute.key.as_ref(), attribute.value.as_ref()) {
+            ("domain", "category") => term = Some(Term::Category),
+            ("domain", "post_tag") => term = Some(Term::Tag),
+            ("nicename", "uncategorized") => uncategorized = true,
+            _ => {}
+        }
+    }
+    if term == Some(Term::Category) && uncategorized {
+        return None;
+    }
+    term
 }
 
 /// A reader's comment on a post.
@@ -90,8 +119,9 @@ pub fn read(xml: &[u8]) -> Result<Export, &'static str> {
     let mut comment = Comment::default();
     // A `<wp:postmeta>`: its key, then its value.
     let mut meta_key = String::new();
-    // Inside `<category domain="category">` or `domain="post_tag"`.
-    let mut in_tag = false;
+    // Inside `<category domain="category">` (a category) or
+    // `domain="post_tag"` (a tag): which list the name goes to.
+    let mut in_term: Option<Term> = None;
 
     let mut buffer = Vec::new();
     loop {
@@ -106,10 +136,7 @@ pub fn read(xml: &[u8]) -> Result<Export, &'static str> {
             Event::Start(start) => {
                 let name = start.name().as_ref().to_string();
                 if name == "category" {
-                    in_tag = start.attributes().flatten().any(|attribute| {
-                        attribute.key.as_ref() == "domain"
-                            && matches!(attribute.value.as_ref(), "category" | "post_tag")
-                    });
+                    in_term = term_of(&start);
                 }
                 open.push(name);
                 text.clear();
@@ -183,12 +210,15 @@ pub fn read(xml: &[u8]) -> Result<Export, &'static str> {
                     "wp:post_date" => item.date_local = value.trim().into(),
                     "dc:creator" => item.author_login = value.trim().into(),
                     "wp:attachment_url" => item.attachment_url = value.trim().into(),
-                    "category" if in_tag => {
-                        let tag = value.trim().to_string();
-                        if !tag.is_empty() && !item.tags.contains(&tag) {
-                            item.tags.push(tag);
+                    "category" if in_term.is_some() => {
+                        let list = match in_term.take() {
+                            Some(Term::Category) => &mut item.categories,
+                            _ => &mut item.tags,
+                        };
+                        let name = value.trim().to_string();
+                        if !name.is_empty() && !list.contains(&name) {
+                            list.push(name);
                         }
-                        in_tag = false;
                     }
                     "item" => export.items.push(std::mem::take(&mut item)),
                     _ => {}
@@ -272,6 +302,7 @@ pub mod tests {
         <wp:post_name><![CDATA[lemon-cake]]></wp:post_name>
         <wp:status><![CDATA[publish]]></wp:status>
         <wp:post_type><![CDATA[post]]></wp:post_type>
+        <category domain="category" nicename="uncategorized"><![CDATA[Uncategorized]]></category>
         <category domain="category" nicename="desserts"><![CDATA[Desserts]]></category>
         <category domain="post_tag" nicename="a-b">A &amp; B</category>
         <category domain="post_format" nicename="post-format-aside"><![CDATA[Aside]]></category>
@@ -309,8 +340,10 @@ pub mod tests {
         assert_eq!(post.slug, "lemon-cake");
         assert_eq!(post.date_utc, "2024-05-01 09:30:00");
         assert_eq!(post.author_login, "ayse");
-        // Categories and tags; post formats aren't tags.
-        assert_eq!(post.tags, ["Desserts", "A & B"]);
+        // Categories and tags apart; post formats are neither, and every
+        // post's "Uncategorized" is left out.
+        assert_eq!(post.categories, ["Desserts"]);
+        assert_eq!(post.tags, ["A & B"]);
         assert_eq!(post.cover_id, Some(30));
         assert_eq!(post.comments.len(), 1);
         assert!(post.comments[0].approved);

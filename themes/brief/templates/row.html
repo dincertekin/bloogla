@@ -1,7 +1,7 @@
 {# One older story as a row: date on the left, title and first words on the right. #}
 <article class="row">
     <div class="kicker">
-        {% if post.tags %}<span class="topic">{{ post.tags[0].name }}</span>{% endif %}
+        {% if post.categories %}<span class="topic">{{ post.categories[0].name }}</span>{% elif post.tags %}<span class="topic">{{ post.tags[0].name }}</span>{% endif %}
         <time>{{ post.created_at }}</time>
     </div>
     <div>

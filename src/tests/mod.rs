@@ -25,6 +25,7 @@
 mod accessibility;
 mod account_changes;
 mod badges;
+mod categories;
 mod contact;
 mod dashboard;
 #[cfg(debug_assertions)]

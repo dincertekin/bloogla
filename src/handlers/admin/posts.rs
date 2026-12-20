@@ -2,11 +2,11 @@
 //! Saving itself happens in `db/posts.rs`.
 
 use super::{forbidden, StatusFilter};
-use crate::app::models::{CurrentUser, Post, PostForm, Tag};
+use crate::app::models::{Category, CurrentUser, Post, PostForm, Tag};
 use crate::app::state::AppState;
 use crate::content::text::{display_date, display_datetime, escape_html, to_datetime_local};
 use crate::db::posts::{self, SaveError};
-use crate::db::{settings, tags};
+use crate::db::{categories, settings, tags};
 use crate::i18n::Lang;
 use crate::server::routes::post_path;
 
@@ -70,6 +70,8 @@ pub struct PostEditorTemplate {
     pub post: Post,
     pub published_at_input: String,
     pub tag_checkboxes: Vec<(Tag, bool)>,
+    /// Every category, ticked when the post is in it. Empty hides the list.
+    pub category_checkboxes: Vec<(Category, bool)>,
     pub revisions: Vec<RevisionRow>,
     /// The private link to read it before it's published, while shared.
     pub share_link: Option<String>,
@@ -268,17 +270,25 @@ async fn new_page_for(
         trashed_at: None,
         reading_time: 0,
         tags: Vec::new(),
+        categories: Vec::new(),
         url: String::new(),
     };
-    editor(&state, me, post, &HashSet::new(), None, false).await
+    editor(&state, me, post, &Ticked::default(), None, false).await
 }
 
-/// Render the editor for `post` with `selected_tags` checked.
+/// The tags and categories ticked in the editor, by id.
+#[derive(Default)]
+struct Ticked {
+    tags: HashSet<i64>,
+    categories: HashSet<i64>,
+}
+
+/// Render the editor for `post` with the `ticked` tags and categories checked.
 async fn editor(
     state: &AppState,
     me: CurrentUser,
     post: Post,
-    selected_tags: &HashSet<i64>,
+    ticked: &Ticked,
     error: Option<String>,
     saved: bool,
 ) -> Response {
@@ -287,8 +297,16 @@ async fn editor(
         .await
         .into_iter()
         .map(|t| {
-            let checked = selected_tags.contains(&t.id);
+            let checked = ticked.tags.contains(&t.id);
             (t, checked)
+        })
+        .collect();
+    let category_checkboxes = categories::all(&state.pool)
+        .await
+        .into_iter()
+        .map(|c| {
+            let checked = ticked.categories.contains(&c.id);
+            (c, checked)
         })
         .collect();
 
@@ -344,6 +362,7 @@ async fn editor(
             email_subscribers,
             post,
             tag_checkboxes,
+            category_checkboxes,
             revisions,
             share_link,
             error,
@@ -366,9 +385,12 @@ pub async fn edit(
     if !me.can_edit(post.author_id, post.is_page) {
         return forbidden(me.lang);
     }
-    posts::load_tags(&state.pool, std::slice::from_mut(&mut post)).await;
-    let selected: HashSet<i64> = post.tags.iter().map(|t| t.id).collect();
-    editor(&state, me, post, &selected, None, query.saved.is_some()).await
+    posts::load_tags_and_categories(&state.pool, std::slice::from_mut(&mut post)).await;
+    let ticked = Ticked {
+        tags: post.tags.iter().map(|t| t.id).collect(),
+        categories: post.categories.iter().map(|c| c.id).collect(),
+    };
+    editor(&state, me, post, &ticked, None, query.saved.is_some()).await
 }
 
 pub async fn create_post(
@@ -404,9 +426,12 @@ async fn editor_with_error(
         form.slug.clone().unwrap_or_default(),
         tz,
     );
-    let tags = form.tag_ids.iter().copied().collect();
+    let ticked = Ticked {
+        tags: form.tag_ids.iter().copied().collect(),
+        categories: form.category_ids.iter().copied().collect(),
+    };
     let message = me.t("Add a title first.").to_string();
-    editor(state, me, post, &tags, Some(message), false).await
+    editor(state, me, post, &ticked, Some(message), false).await
 }
 
 /// Save "Email this post to subscribers", when the editor showed it.

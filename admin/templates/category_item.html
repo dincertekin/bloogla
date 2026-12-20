@@ -1,0 +1,19 @@
+<div class="list-row" id="category-{{ row.category.id }}" data-item>
+    <div class="row-main">
+        <span class="row-title">{{ row.category.name }}</span>
+        <div class="row-meta">
+            <span>/category/{{ row.category.slug }}</span>
+            <span>{{ me.count(row.post_count, "{n} post", "{n} posts") }}</span>
+        </div>
+    </div>
+    <div class="row-actions">
+        {% if row.post_count > 0 %}
+        <a href="/category/{{ row.category.slug }}" target="_blank" class="btn btn-ghost btn-sm">{{ me.t("View") }}</a>
+        {% endif %}
+        <button type="button" class="btn btn-ghost-danger btn-sm" data-delete-url="/admin/categories/{{ row.category.id }}"
+            data-delete-target="#category-{{ row.category.id }}" data-confirm-title="{{ me.tv("Delete “{name}”?", row.category.name) }}"
+            data-confirm-text="{{ me.t("The category is removed from all posts. The posts themselves stay.") }}">
+            {{ me.t("Delete") }}
+        </button>
+    </div>
+</div>

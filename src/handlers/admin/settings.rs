@@ -165,8 +165,11 @@ pub async fn page(
         let url = crate::server::routes::post_path(&page.slug, true);
         menu_suggestions.push((page.title, url));
     }
-    // Like the pages above: only tags the site shows, or the link would be
-    // "not found" and the menu would show a draft's tag.
+    // Like the pages above: only categories and tags the site shows, or the
+    // link would be "not found" and the menu would show a draft's tag.
+    for category in crate::db::categories::listed(&state.pool).await {
+        menu_suggestions.push((category.name, format!("/category/{}", category.slug)));
+    }
     for tag in crate::db::tags::listed(&state.pool).await {
         menu_suggestions.push((tag.name, format!("/tag/{}", tag.slug)));
     }

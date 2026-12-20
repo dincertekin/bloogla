@@ -5,6 +5,7 @@
 
 pub mod auth;
 pub mod backup;
+pub mod categories;
 pub mod comments;
 pub mod dashboard;
 pub mod import_export;
@@ -130,6 +131,8 @@ templates_answer_requests!(
     profile::TwoFactorTemplate,
     redirects::RedirectItemTemplate,
     settings::SettingsTemplate,
+    categories::CategoriesTemplate,
+    categories::CategoryItemTemplate,
     setup::SetupTemplate,
     tags::TagsTemplate,
     tags::TagItemTemplate,

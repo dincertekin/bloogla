@@ -1,4 +1,4 @@
-//! Data types shared across Bloogla: posts, tags, media, people.
+//! Data types shared across Bloogla: posts, tags, categories, media, people.
 
 use crate::i18n::Lang;
 
@@ -34,6 +34,8 @@ pub struct Post {
     pub reading_time: u32,
     #[sqlx(skip)]
     pub tags: Vec<Tag>,
+    #[sqlx(skip)]
+    pub categories: Vec<Category>,
     /// Public address (`/post/slug`, or `/slug` for a page), filled in for themes.
     #[sqlx(skip)]
     pub url: String,
@@ -46,12 +48,20 @@ pub struct Tag {
     pub slug: String,
 }
 
+/// One of the site's sections (Admin → Categories).
+#[derive(Debug, Clone, sqlx::FromRow, Serialize)]
+pub struct Category {
+    pub id: i64,
+    pub name: String,
+    pub slug: String,
+}
+
 /// What a signed-in person may do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
     /// Everything, including settings and users.
     Admin,
-    /// All posts, pages, media and tags.
+    /// All posts, pages, media, tags and categories.
     Editor,
     /// Their own posts.
     Author,
@@ -292,6 +302,8 @@ pub struct PostForm {
     /// Names of tags typed in the editor; created when they don't exist yet.
     #[serde(default)]
     pub new_tags: Vec<String>,
+    #[serde(default)]
+    pub category_ids: Vec<i64>,
     /// "Email this post to subscribers", ticked. Only read when
     /// `email_choice` says the editor showed the box.
     pub email_subscribers: Option<String>,
@@ -338,6 +350,7 @@ impl PostForm {
             trashed_at: None,
             reading_time: 0,
             tags: Vec::new(),
+            categories: Vec::new(),
             url: String::new(),
         }
     }

@@ -11,7 +11,7 @@
 use crate::app::state::AppState;
 use crate::content::text::escape_html;
 use crate::db::posts::{self, ExportedPost};
-use crate::db::{comments, media, tags, users};
+use crate::db::{categories, comments, media, tags, users};
 use chrono::{NaiveDateTime, TimeZone};
 use std::collections::HashMap;
 use std::path::Path;
@@ -39,6 +39,7 @@ pub async fn wordpress_file(state: &AppState) -> String {
     let people = users::people(&state.pool).await;
     let post_ids: Vec<i64> = posts.iter().map(|p| p.id).collect();
     let tags_by_post = tags::for_posts(&state.pool, &post_ids).await;
+    let categories_by_post = categories::for_posts(&state.pool, &post_ids).await;
     let comments = comments::all_approved(&state.pool).await;
     let logins: HashMap<i64, &str> = people
         .iter()
@@ -110,6 +111,13 @@ pub async fn wordpress_file(state: &AppState) -> String {
             cdata(&post.slug),
             if post.is_page { "page" } else { "post" },
         ));
+        for category in categories_by_post.get(&post.id).into_iter().flatten() {
+            xml.push_str(&format!(
+                "<category domain=\"category\" nicename=\"{}\">{}</category>\n",
+                escape_html(&category.slug),
+                cdata(&category.name)
+            ));
+        }
         for tag in tags_by_post.get(&post.id).into_iter().flatten() {
             xml.push_str(&format!(
                 "<category domain=\"post_tag\" nicename=\"{}\">{}</category>\n",
@@ -177,11 +185,11 @@ fn dates(utc: &str, tz: chrono_tz::Tz) -> (String, String, String) {
     )
 }
 
-/// The front matter at the top of a Markdown file: the title, date, tags and
-/// so on, in the form Hugo, Jekyll and most Markdown tools read. Values are
+/// The front matter at the top of a Markdown file: the title, date,
+/// categories, tags and so on, in the form Hugo, Jekyll and most Markdown tools read. Values are
 /// written as JSON strings, which those tools read too, so quotes and
 /// colons in a title are safe.
-fn front_matter(post: &ExportedPost, tag_names: &[String]) -> String {
+fn front_matter(post: &ExportedPost, category_names: &[String], tag_names: &[String]) -> String {
     let quote = |text: &str| serde_json::to_string(text).unwrap_or_else(|_| "\"\"".into());
     let date = NaiveDateTime::parse_from_str(&post.published_at, "%Y-%m-%d %H:%M:%S")
         .map(|d| d.format("%Y-%m-%dT%H:%M:%SZ").to_string())
@@ -190,9 +198,11 @@ fn front_matter(post: &ExportedPost, tag_names: &[String]) -> String {
     if post.status == "draft" {
         out.push_str("draft: true\n");
     }
-    if !tag_names.is_empty() {
-        let list: Vec<String> = tag_names.iter().map(|t| quote(t)).collect();
-        out.push_str(&format!("tags: [{}]\n", list.join(", ")));
+    for (key, names) in [("categories", category_names), ("tags", tag_names)] {
+        if !names.is_empty() {
+            let list: Vec<String> = names.iter().map(|name| quote(name)).collect();
+            out.push_str(&format!("{key}: [{}]\n", list.join(", ")));
+        }
     }
     if let Some(cover) = &post.cover_image {
         out.push_str(&format!("cover: {}\n", quote(cover)));
@@ -208,17 +218,25 @@ pub async fn write_markdown_archive(state: &AppState, archive: &Path) -> Result<
     let posts = all_posts(state).await;
     let post_ids: Vec<i64> = posts.iter().map(|p| p.id).collect();
     let tags_by_post = tags::for_posts(&state.pool, &post_ids).await;
+    let categories_by_post = categories::for_posts(&state.pool, &post_ids).await;
     let files: Vec<(String, String)> = posts
         .iter()
         .map(|post| {
-            let names: Vec<String> = tags_by_post
+            let tag_names: Vec<String> = tags_by_post
                 .get(&post.id)
                 .into_iter()
                 .flatten()
                 .map(|t| t.name.clone())
                 .collect();
+            let category_names: Vec<String> = categories_by_post
+                .get(&post.id)
+                .into_iter()
+                .flatten()
+                .map(|c| c.name.clone())
+                .collect();
             let folder = if post.is_page { "pages" } else { "posts" };
-            let text = format!("{}{}\n", front_matter(post, &names), post.content.trim());
+            let front = front_matter(post, &category_names, &tag_names);
+            let text = format!("{front}{}\n", post.content.trim());
             (format!("{folder}/{}.md", post.slug), text)
         })
         .collect();

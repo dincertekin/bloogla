@@ -1,0 +1,31 @@
+{% extends "layout.html" %}
+{% block title %}{{ me.t("Categories") }}{% endblock %}
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>{{ me.t("Categories") }}</h1>
+        <p>{{ me.t("The main sections of your site, like News or Reviews. Writers pick them from this list; each one gets its own page and feed.") }}</p>
+    </div>
+</div>
+
+<section class="card">
+    <form hx-post="/admin/categories/new" hx-target="#category-list" hx-swap="afterbegin"
+        data-reset-on-success data-clear-on-success="#category-form-alert">
+        <div id="category-form-alert"></div>
+        <div class="form-group" style="margin-bottom: 0.75rem">
+            <label for="name">{{ me.t("New category") }}</label>
+            <input type="text" id="name" name="name" class="form-control" placeholder="{{ me.t("e.g. News") }}" required
+                maxlength="50" autocomplete="off" />
+        </div>
+        <button type="submit" class="btn btn-primary">{{ me.t("Add category") }}</button>
+    </form>
+</section>
+
+<div id="category-list" class="item-list" data-empty-text="{{ me.t("No categories yet.") }}" {% if categories.is_empty() %}hidden{% endif %}>
+    {% for row in categories %}
+    {% include "category_item.html" %}
+    {% endfor %}
+</div>
+
+<p class="empty-state" data-empty-for="category-list" {% if !categories.is_empty() %}hidden{% endif %}>{{ me.t("No categories yet.") }}</p>
+{% endblock %}
