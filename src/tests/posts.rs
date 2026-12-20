@@ -694,6 +694,17 @@ async fn post_pages_read_small_indexes_not_every_post() {
         plan.contains("COVERING INDEX idx_posts_listed"),
         "tags in use: {plan}"
     );
+    // A page of posts reads only its own posts, in the index's order,
+    // instead of reading and sorting them all first.
+    let plan = query_plan(
+        &site,
+        &crate::db::posts::list_query(crate::db::posts::LISTED_POST_FILTER),
+    )
+    .await;
+    assert!(
+        plan.contains("idx_posts_listed") && !plan.contains("TEMP B-TREE"),
+        "a page of posts: {plan}"
+    );
     let plan = query_plan(&site, "SELECT post_id FROM post_tags WHERE tag_id = 1").await;
     assert!(plan.contains("idx_post_tags_tag"), "a tag's posts: {plan}");
 }

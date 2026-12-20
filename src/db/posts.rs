@@ -38,6 +38,11 @@ pub const PUBLIC_POST_FILTER: &str = "status IN ('published', 'scheduled') \
 pub const LISTED_POST_FILTER: &str = "status IN ('published', 'scheduled') \
     AND datetime(published_at) <= datetime('now') AND trashed_at IS NULL AND is_page = 0";
 
+/// Newest first, the way `idx_posts_listed` is sorted, so a page of posts
+/// reads only its own few posts instead of sorting them all first. The id
+/// puts posts published at the same moment in a fixed order.
+const NEWEST_FIRST: &str = "ORDER BY datetime(published_at) DESC, id DESC";
+
 /// Revisions kept per post; older ones are deleted.
 const MAX_REVISIONS: i64 = 25;
 
@@ -189,7 +194,7 @@ pub async fn list_where(
     limit: i64,
     offset: i64,
 ) -> Vec<Post> {
-    let sql = format!("{POST_SELECT} WHERE {filter} ORDER BY published_at DESC LIMIT ? OFFSET ?");
+    let sql = list_query(filter);
     let mut query = sqlx::query_as::<_, Post>(&sql);
     for bind in binds {
         query = query.bind(*bind);
@@ -198,6 +203,12 @@ pub async fn list_where(
         query.bind(limit).bind(offset).fetch_all(pool).await,
         "fetch listing",
     )
+}
+
+/// The query behind [`list_where`]: its `?`s are the filter's, then the
+/// limit and the offset.
+pub(crate) fn list_query(filter: &str) -> String {
+    format!("{POST_SELECT} WHERE {filter} {NEWEST_FIRST} LIMIT ? OFFSET ?")
 }
 
 /// The id of a public post (not a page) by its address.
@@ -273,7 +284,7 @@ pub async fn moved_to(pool: &SqlitePool, old_slug: &str) -> Option<(String, bool
 pub async fn newest_listed(pool: &SqlitePool, limit: i64) -> Vec<Post> {
     or_log(
         sqlx::query_as::<_, Post>(&format!(
-            "{POST_SELECT} WHERE {LISTED_POST_FILTER} ORDER BY published_at DESC LIMIT ?"
+            "{POST_SELECT} WHERE {LISTED_POST_FILTER} {NEWEST_FIRST} LIMIT ?"
         ))
         .bind(limit)
         .fetch_all(pool)
@@ -288,7 +299,7 @@ pub async fn newest_listed_with_tag(pool: &SqlitePool, tag_id: i64, limit: i64) 
         sqlx::query_as::<_, Post>(&format!(
             "{POST_SELECT} WHERE {LISTED_POST_FILTER}
                AND id IN (SELECT post_id FROM post_tags WHERE tag_id = ?)
-             ORDER BY published_at DESC LIMIT ?"
+             {NEWEST_FIRST} LIMIT ?"
         ))
         .bind(tag_id)
         .bind(limit)
