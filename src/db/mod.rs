@@ -33,6 +33,7 @@ pub async fn connect(database_url: &str) -> Result<SqlitePool, Box<dyn std::erro
 
     let pool = SqlitePoolOptions::new()
         .max_connections(10)
+        .after_release(|connection, _| Box::pin(still_usable(connection)))
         .connect_with(options)
         .await?;
 
@@ -40,6 +41,22 @@ pub async fn connect(database_url: &str) -> Result<SqlitePool, Box<dyn std::erro
     MIGRATOR.run(&pool).await?;
 
     Ok(pool)
+}
+
+/// Whether a connection given back to the pool can be used again.
+///
+/// When a transaction fails, sqlx rolls it back as the connection goes back.
+/// If that rollback fails too (a full or failing disk), the connection would
+/// stay marked as inside a transaction, and every later `BEGIN IMMEDIATE` on
+/// it would be refused until it's closed, half an hour later. So such a
+/// connection is closed now, and the pool opens a fresh one.
+///
+/// This runs after every query, so it only reads a counter. A rollback that
+/// hasn't finished yet also counts as "inside": then a working connection is
+/// replaced, which only happens after an error and costs one reconnect.
+async fn still_usable(connection: &mut sqlx::SqliteConnection) -> Result<bool, sqlx::Error> {
+    use sqlx::Connection;
+    Ok(!connection.is_in_transaction())
 }
 
 /// Databases made by development versions of Bloogla (before the schema was
@@ -73,4 +90,42 @@ pub fn or_log<T: Default>(result: Result<T, sqlx::Error>, context: &str) -> T {
         tracing::error!("Database error ({context}): {e}");
         T::default()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use sqlx::Connection;
+
+    #[tokio::test]
+    async fn a_connection_left_inside_a_transaction_is_replaced() {
+        let folder = std::env::temp_dir().join(format!(
+            "bloogla-test-pool-{}",
+            crate::app::security::random_hex(8)
+        ));
+        std::fs::create_dir_all(&folder).unwrap();
+        let address = format!("sqlite://{}?mode=rwc", folder.join("test.db").display());
+        let pool = super::connect(&address).await.unwrap();
+
+        // Leave every connection inside a transaction, as a failed rollback
+        // would: `forget` skips the rollback a dropped transaction starts.
+        let mut connections = Vec::new();
+        for _ in 0..10 {
+            let mut connection = pool.acquire().await.unwrap();
+            std::mem::forget(connection.begin().await.unwrap());
+            assert!(connection.is_in_transaction());
+            connections.push(connection);
+        }
+        drop(connections);
+
+        for _ in 0..10 {
+            let transaction = pool.begin_with("BEGIN IMMEDIATE").await;
+            transaction
+                .expect("a fresh connection, not one still inside a transaction")
+                .commit()
+                .await
+                .unwrap();
+        }
+        pool.close().await;
+        std::fs::remove_dir_all(&folder).ok();
+    }
 }
