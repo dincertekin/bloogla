@@ -125,6 +125,12 @@ async fn every_bundled_theme_shows_every_page() {
                 }
             }
         }
+        // A post links to its section, whichever theme draws it: more often
+        // than a page does, where only the layout (footer, sidebar) can.
+        let links = |body: String| body.matches("\"/category/news\"").count();
+        let on_post = links(site.get("/post/post-number-3").await.body);
+        let on_page = links(site.get("/about").await.body);
+        assert!(on_post > on_page, "{theme}: the post links to its category");
         if theme == "gazette" {
             let older = site.get("/?page=2").await.body;
             assert!(

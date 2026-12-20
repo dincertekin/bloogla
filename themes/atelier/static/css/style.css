@@ -1196,3 +1196,23 @@ h3 {
         break-after: avoid;
     }
 }
+
+/* Phones: the site name and the light/dark button share the first line, and
+   the menu gets a line of its own underneath, so a long menu never pushes
+   the button onto a line by itself. */
+@media (max-width: 640px) {
+    .header-content {
+        column-gap: 0.75rem;
+    }
+
+    .site-title {
+        flex: 1 1 0;
+        min-width: 0;
+    }
+
+    .header-content .site-nav {
+        order: 3;
+        width: 100%;
+        margin-left: 0;
+    }
+}

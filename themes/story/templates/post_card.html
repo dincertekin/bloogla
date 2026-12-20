@@ -15,7 +15,9 @@
             <span aria-hidden="true">·</span>
             <span>{% if post.views == 1 %}{{ t.n1_view }}{% else %}{{ t.n_views | replace(from="{n}", to=post.views ~ "") }}{% endif %}</span>
             {% endif %}
-            {% if post.tags %}
+            {% if post.categories %}
+            <a href="/category/{{ post.categories.0.slug }}" class="topic topic-small">{{ post.categories.0.name }}</a>
+            {% elif post.tags %}
             <a href="/tag/{{ post.tags.0.slug }}" class="topic topic-small">{{ post.tags.0.name }}</a>
             {% endif %}
         </div>

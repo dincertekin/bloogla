@@ -34,7 +34,8 @@
         {{ content_html | safe }}
     </div>
 
-    {% if post.tags | length > 1 %}
+    {# Every tag, unless the post's only tag is already the label above. #}
+    {% if post.tags and (post.categories or post.tags | length > 1) %}
     <ul class="tag-list single-tags">
         {% for tag in post.tags %}
         <li><a href="/tag/{{ tag.slug }}" class="p-category">{{ tag.name }}</a></li>

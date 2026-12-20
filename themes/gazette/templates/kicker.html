@@ -1,2 +1,3 @@
-{# The small section label above a headline: the post's first tag. #}
-{% if post.tags %}<a href="/tag/{{ post.tags.0.slug }}" class="kicker">{{ post.tags.0.name }}</a>{% endif %}
+{# The small section label above a headline: the post's first category, or
+   its first tag when it has no category. #}
+{% if post.categories %}<a href="/category/{{ post.categories.0.slug }}" class="kicker">{{ post.categories.0.name }}</a>{% elif post.tags %}<a href="/tag/{{ post.tags.0.slug }}" class="kicker">{{ post.tags.0.name }}</a>{% endif %}
