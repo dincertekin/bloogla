@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Bloogla</title>
+  <!-- A squircle with a lowercase b: one stroke and one circle of the same weight. -->
+  <path d="M32 0C57.6 0 64 6.4 64 32S57.6 64 32 64 0 57.6 0 32 6.4 0 32 0z" fill="#111827"/>
+  <g fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round">
+    <path d="M21 14v25"/>
+    <circle cx="32" cy="39" r="11"/>
+  </g>
+</svg>

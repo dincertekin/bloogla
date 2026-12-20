@@ -74,6 +74,8 @@ built file.
 - `themes/`: the seven bundled themes, embedded and installed on start
 - `migrations/`: SQL migrations, applied on start
 - `docs/`: documentation for site owners and theme authors
+- `website/`: the bloogla.com landing page (one HTML file and its pictures),
+  not part of the program
 
 ## Done means
 
