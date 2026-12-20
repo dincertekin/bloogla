@@ -61,6 +61,9 @@ pub struct Settings {
     pub allow_outside_code: bool,
     /// The site's `/ads.txt`, which ad networks ask for ('' = none).
     pub ads_txt: String,
+    /// The site publishes news: posts are marked as news articles and
+    /// `/news-sitemap.xml` lists the latest for Google News.
+    pub news_site: bool,
     /// Language of the public site and emails.
     pub language: Lang,
     /// The site's time zone: dates are shown and entered in it. They're
@@ -144,6 +147,7 @@ impl Settings {
             head_code: text("head_code", ""),
             allow_outside_code: flag("allow_outside_code", false),
             ads_txt: text("ads_txt", ""),
+            news_site: flag("news_site", false),
             language: Lang::parse(&text("language", "en")).unwrap_or_default(),
             timezone: text("timezone", "UTC").parse().unwrap_or(chrono_tz::UTC),
             active_theme: text("active_theme", "default"),

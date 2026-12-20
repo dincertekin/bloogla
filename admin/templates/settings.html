@@ -73,6 +73,14 @@
             </div>
         </div>
 
+        <label class="check-row" style="margin-bottom: 1.25rem">
+            <input type="checkbox" name="news_site" value="1" {% if news_site %}checked{% endif %} />
+            <span>
+                {{ me.t("This is a news site") }}
+                <small>{{ me.t("Posts are marked as news articles for Google News, and the last two days' posts are listed at /news-sitemap.xml.") }}</small>
+            </span>
+        </label>
+
         <div class="form-group">
             <label>{{ me.t("Site icon") }}</label>
             <div style="display: flex; align-items: center; gap: 0.75rem">

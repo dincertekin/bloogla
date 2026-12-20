@@ -684,6 +684,9 @@ pub const LANGUAGE: Language = Language {
         ("Done.", "Tamamlandı."),
         ("Tick the posts to change first.", "Önce değiştirmek istediğiniz yazıları işaretleyin."),
         ("These posts can't be changed by you. Ask an admin if they need changing.", "Bu yazıları değiştiremezsiniz. Değişmeleri gerekiyorsa bir yöneticiye başvurun."),
+        // Settings → Site: a news site
+        ("This is a news site", "Bu bir haber sitesi"),
+        ("Posts are marked as news articles for Google News, and the last two days' posts are listed at /news-sitemap.xml.", "Yazılar Google News için haber makalesi olarak işaretlenir ve son iki günün yazıları /news-sitemap.xml adresinde listelenir."),
         // Settings → Site: code for every page
         ("Code for every page", "Her sayfa için kod"),
         ("Paste the tags a service gives you, such as a verification tag for Google Search Console, Bing or Mastodon. They're added to every page of your site.", "Bir hizmetin size verdiği etiketleri yapıştırın; örneğin Google Search Console, Bing veya Mastodon için bir doğrulama etiketi. Sitenizin her sayfasına eklenir."),

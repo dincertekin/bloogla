@@ -42,6 +42,9 @@ pub struct SiteInfo<'a> {
     pub publisher_name: &'a str,
     /// Favicon URL, if one is set.
     pub icon: Option<&'a str>,
+    /// A news site: posts are `NewsArticle`s (for Google News), not
+    /// `BlogPosting`s.
+    pub news: bool,
 }
 
 /// Build the SEO `<head>` block: description, canonical link, Open Graph,
@@ -167,7 +170,7 @@ pub fn render_head(meta: &SeoMeta, site: &SiteInfo) -> String {
             author,
         } => json!({
             "@context": "https://schema.org",
-            "@type": "BlogPosting",
+            "@type": if site.news { "NewsArticle" } else { "BlogPosting" },
             "headline": meta.title,
             "description": meta.description,
             "url": meta.canonical_url,

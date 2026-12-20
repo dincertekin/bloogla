@@ -4,7 +4,7 @@
 use crate::app::models::Post;
 use crate::app::state::AppState;
 use crate::content::markdown::excerpt;
-use crate::content::text::{escape_html, to_rfc2822, url_encode};
+use crate::content::text::{escape_html, to_iso8601, to_rfc2822, url_encode};
 use crate::db::{posts, settings, tags};
 use crate::handlers::site::not_found;
 use crate::server::routes::post_path;
@@ -166,12 +166,58 @@ pub async fn sitemap(State(state): State<AppState>) -> Response {
     (XML, xml).into_response()
 }
 
-/// GET /robots.txt -> Crawler rules pointing at the sitemap.
-pub async fn robots_txt(State(state): State<AppState>) -> Response {
-    let body = format!(
-        "User-agent: *\nDisallow: /admin\nDisallow: /search\n\nSitemap: {}/sitemap.xml\n",
-        state.config.base_url
+/// GET /news-sitemap.xml -> The last two days' posts in Google News' own
+/// sitemap format, on a news site (Settings → Site); "not found" otherwise.
+pub async fn news_sitemap(State(state): State<AppState>) -> Response {
+    let site = settings::load(&state.pool).await;
+    if !site.news_site {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let base_url = &state.config.base_url;
+    let name = escape_html(&site.blog_name);
+    let language = site.language.code();
+    let urls: String = posts::for_news_sitemap(&state.pool)
+        .await
+        .into_iter()
+        .map(|(title, slug, published_at)| {
+            format!(
+                r#"<url>
+                <loc>{}</loc>
+                <news:news>
+                    <news:publication>
+                        <news:name>{name}</news:name>
+                        <news:language>{language}</news:language>
+                    </news:publication>
+                    <news:publication_date>{}</news:publication_date>
+                    <news:title>{}</news:title>
+                </news:news>
+            </url>"#,
+                escape_html(&format!("{base_url}{}", post_path(&slug, false))),
+                to_iso8601(&published_at),
+                escape_html(&title),
+            )
+        })
+        .collect();
+    let xml = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+        <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+                xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">
+            {urls}
+        </urlset>"#
     );
+    (XML, xml).into_response()
+}
+
+/// GET /robots.txt -> Crawler rules pointing at the sitemap (and the news
+/// sitemap on a news site).
+pub async fn robots_txt(State(state): State<AppState>) -> Response {
+    let base_url = &state.config.base_url;
+    let mut body = format!(
+        "User-agent: *\nDisallow: /admin\nDisallow: /search\n\nSitemap: {base_url}/sitemap.xml\n"
+    );
+    if settings::load(&state.pool).await.news_site {
+        body.push_str(&format!("Sitemap: {base_url}/news-sitemap.xml\n"));
+    }
     ([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], body).into_response()
 }
 

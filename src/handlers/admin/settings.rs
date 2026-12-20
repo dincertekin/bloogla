@@ -43,6 +43,7 @@ pub struct SettingsTemplate {
     pub head_code: String,
     pub allow_outside_code: bool,
     pub ads_txt: String,
+    pub news_site: bool,
     /// Settings → Backup: the daily copy on the server.
     pub auto_backup: bool,
     /// Settings → Subscribers.
@@ -105,6 +106,8 @@ pub struct GeneralSettingsForm {
     pub allow_outside_code: Option<String>,
     /// The text of `/ads.txt`.
     pub ads_txt: Option<String>,
+    /// Checkbox: the site publishes news (Google News).
+    pub news_site: Option<String>,
     /// Site language code (`en`, `tr`).
     pub language: Option<String>,
     /// Time zone name, e.g. `Europe/Istanbul`.
@@ -196,6 +199,7 @@ pub async fn page(
         head_code: site.head_code.clone(),
         allow_outside_code: site.allow_outside_code,
         ads_txt: site.ads_txt.clone(),
+        news_site: site.news_site,
         auto_backup: site.auto_backup,
         storage: super::backup::StorageCard::new(&site, &me),
         subscribers: super::subscribers::SubscribersCard::load(&state, &site, &me).await,
@@ -276,6 +280,7 @@ pub async fn update_general(
                 form.publisher_name.unwrap_or_default().trim().to_string(),
             ),
             ("publisher_type", publisher_type.to_string()),
+            ("news_site", form.news_site.is_some().to_string()),
             (
                 "language",
                 form.language

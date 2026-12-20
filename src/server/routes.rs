@@ -117,6 +117,7 @@ fn public_routes() -> Router<AppState> {
         .route("/preview/{token}", get(site::pages::preview))
         .route("/rss.xml", get(site::feeds::rss))
         .route("/sitemap.xml", get(site::feeds::sitemap))
+        .route("/news-sitemap.xml", get(site::feeds::news_sitemap))
         .route("/robots.txt", get(site::feeds::robots_txt))
         .route("/ads.txt", get(site::feeds::ads_txt))
         .route("/favicon.ico", get(site::feeds::favicon))

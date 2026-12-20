@@ -689,6 +689,9 @@ pub const LANGUAGE: Language = Language {
         ("Done.", "C'est fait."),
         ("Tick the posts to change first.", "Cochez d'abord les articles à modifier."),
         ("These posts can't be changed by you. Ask an admin if they need changing.", "Vous ne pouvez pas modifier ces articles. Demandez à un administrateur s'ils doivent être modifiés."),
+        // Settings → Site: a news site
+        ("This is a news site", "C'est un site d'actualités"),
+        ("Posts are marked as news articles for Google News, and the last two days' posts are listed at /news-sitemap.xml.", "Les articles sont marqués comme des articles d'actualité pour Google News, et ceux des deux derniers jours sont listés à l'adresse /news-sitemap.xml."),
         // Settings → Site: code for every page
         ("Code for every page", "Code pour chaque page"),
         ("Paste the tags a service gives you, such as a verification tag for Google Search Console, Bing or Mastodon. They're added to every page of your site.", "Collez les balises qu'un service vous donne, comme une balise de validation pour Google Search Console, Bing ou Mastodon. Elles sont ajoutées à chaque page de votre site."),

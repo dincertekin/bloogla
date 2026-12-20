@@ -718,3 +718,67 @@ async fn post_pages_read_small_indexes_not_every_post() {
     let plan = query_plan(&site, "SELECT post_id FROM post_tags WHERE tag_id = 1").await;
     assert!(plan.contains("idx_post_tags_tag"), "a tag's posts: {plan}");
 }
+
+#[tokio::test]
+async fn a_news_site_is_ready_for_google_news() {
+    let mut site = TestSite::with_owner().await;
+    let breaking = site.publish("Breaking story", "published").await;
+    site.publish("Old story", "published").await;
+    sqlx::query(
+        "UPDATE posts SET published_at = datetime('now', '-3 days') WHERE slug = 'old-story'",
+    )
+    .execute(&site.pool)
+    .await
+    .unwrap();
+
+    // Off until the owner says the site publishes news.
+    assert_eq!(
+        site.get_as_visitor("/news-sitemap.xml").await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert!(site
+        .get_as_visitor(&breaking)
+        .await
+        .body
+        .contains(r#""BlogPosting""#));
+    assert!(!site
+        .get_as_visitor("/robots.txt")
+        .await
+        .body
+        .contains("news-sitemap"));
+
+    let saved = site
+        .post(
+            "/admin/settings/general",
+            &[
+                ("blog_name", "Tech News"),
+                ("language", "en"),
+                ("news_site", "1"),
+            ],
+        )
+        .await;
+    assert!(saved.body.contains("Saved."), "{}", saved.body);
+
+    assert!(site
+        .get_as_visitor(&breaking)
+        .await
+        .body
+        .contains(r#""NewsArticle""#));
+    let news = site.get_as_visitor("/news-sitemap.xml").await;
+    assert_eq!(news.status, StatusCode::OK);
+    assert!(news.header("content-type").contains("xml"));
+    for part in [
+        "<news:name>Tech News</news:name>",
+        "<news:language>en</news:language>",
+        "<news:title>Breaking story</news:title>",
+        "/post/breaking-story</loc>",
+    ] {
+        assert!(news.body.contains(part), "{part}");
+    }
+    assert!(!news.body.contains("old-story"), "only the last two days");
+    assert!(site
+        .get_as_visitor("/robots.txt")
+        .await
+        .body
+        .contains("/news-sitemap.xml"));
+}

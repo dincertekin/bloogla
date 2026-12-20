@@ -395,6 +395,22 @@ pub async fn for_sitemap(pool: &SqlitePool) -> Vec<(i64, String, bool, String)> 
     )
 }
 
+/// Posts published in the last two days, newest first, for Google News
+/// (which only takes those, up to 1,000): title, slug and publish time.
+pub async fn for_news_sitemap(pool: &SqlitePool) -> Vec<(String, String, String)> {
+    or_log(
+        sqlx::query_as(&format!(
+            "SELECT title, slug, published_at FROM posts
+             WHERE {LISTED_POST_FILTER}
+               AND datetime(published_at) >= datetime('now', '-2 days')
+             {NEWEST_FIRST} LIMIT 1000"
+        ))
+        .fetch_all(pool)
+        .await,
+        "news sitemap posts",
+    )
+}
+
 /// Whether the owner wrote a post of their own. Sample posts are added at
 /// setup, so a post written more than a few minutes after the first account
 /// was made is theirs.

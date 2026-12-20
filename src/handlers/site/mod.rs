@@ -92,6 +92,7 @@ fn page_head(state: &AppState, site: &Settings, meta: &SeoMeta, owner_code: bool
             publisher_type: &site.publisher_type,
             publisher_name: site.publisher(),
             icon: (!site.site_icon.is_empty()).then_some(site.site_icon.as_str()),
+            news: site.news_site,
         },
     );
     if !owner_code {

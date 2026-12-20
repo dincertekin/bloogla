@@ -694,6 +694,9 @@ pub const LANGUAGE: Language = Language {
         ("Done.", "Atlikta."),
         ("Tick the posts to change first.", "Pirmiausia pažymėkite įrašus, kuriuos norite pakeisti."),
         ("These posts can't be changed by you. Ask an admin if they need changing.", "Šių įrašų keisti negalite. Jei juos reikia pakeisti, kreipkitės į administratorių."),
+        // Settings → Site: a news site
+        ("This is a news site", "Tai naujienų svetainė"),
+        ("Posts are marked as news articles for Google News, and the last two days' posts are listed at /news-sitemap.xml.", "Įrašai pažymimi kaip naujienų straipsniai „Google News“, o paskutinių dviejų dienų įrašai pateikiami adresu /news-sitemap.xml."),
         // Settings → Site: code for every page
         ("Code for every page", "Kodas kiekvienam puslapiui"),
         ("Paste the tags a service gives you, such as a verification tag for Google Search Console, Bing or Mastodon. They're added to every page of your site.", "Įklijuokite žymes, kurias jums pateikia paslauga, pavyzdžiui, patvirtinimo žymę „Google Search Console“, „Bing“ ar „Mastodon“. Jos pridedamos prie kiekvieno jūsų svetainės puslapio."),
