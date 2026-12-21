@@ -1,17 +1,14 @@
 <p align="center">
-  <img src=".github/assets/banner.jpeg" alt="Bloogla: a fast, single-binary blog engine" width="100%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.png">
+    <img src=".github/assets/banner-light.png" alt="Bloogla: the whole blog, in one file" width="100%">
+  </picture>
 </p>
 
 <p align="center">
   <a href="https://github.com/dincertekin/bloogla/releases/latest"><img src="https://img.shields.io/github/v/release/dincertekin/bloogla?color=111827" alt="Latest release"></a>
   <a href="https://github.com/dincertekin/bloogla/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/dincertekin/bloogla/ci.yml?label=tests" alt="Tests"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-111827" alt="MIT license"></a>
-  <img src="https://img.shields.io/badge/built%20with-Rust-111827?logo=rust" alt="Built with Rust">
-</p>
-
-<p align="center">
-  <b>Everything a blog needs, in one small program.</b><br>
-  Copy it to a server, open the link it prints, and start writing.
 </p>
 
 <p align="center">
@@ -19,45 +16,44 @@
   <a href="#features">Features</a> ·
   <a href="#themes">Themes</a> ·
   <a href="#questions">Questions</a> ·
-  <a href="docs/running.md">Docs</a> ·
-  <a href="docs/translating.md">Translate</a> ·
-  <a href="CONTRIBUTING.md">Contributing</a> ·
-  <a href="#would-you-like-to-support-bloogla">Support</a>
+  <a href="docs/running.md">Docs</a>
 </p>
 
----
+Bloogla is a blog you run yourself, without the upkeep. One program holds
+the site, the admin and the HTTPS certificate: no PHP, no database server,
+no plugins. Copy it to a server, open the link it prints, and start writing.
 
-Bloogla is a lighter WordPress for people who want a fast, good-looking
-website without the upkeep. One file runs the site, the admin panel and the
-HTTPS certificate: no PHP, no database server, no plugins.
+- **Simple:** set up in the browser, write in a visual editor.
+- **Fast:** about 1,000 pages a second on a server with 1 CPU and 1 GB of
+  memory ([how we measured](docs/performance.md)).
+- **Safe:** two-factor login, signed updates, strict security by default.
+- **Yours:** everything in one folder, one-click backups, no tracking.
 
-- **Simple** — set up in the browser, write in a visual editor, done.
-- **Fast** — pages are tiny and served in milliseconds, even on the smallest server.
-- **Safe** — strict security by default, two-factor login, signed updates.
-- **Yours** — your data in one folder, one-click backups, no tracking.
-
-## Screenshots
-
-![A blog running on Bloogla with the default theme](.github/assets/screenshot-site.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/screenshot-site-dark.webp">
+  <img src=".github/assets/screenshot-site-light.webp" alt="A blog running on Bloogla with the default theme">
+</picture>
 
 <table>
   <tr>
-    <td width="50%"><img src=".github/assets/screenshot-editor.png" alt="The visual editor in the admin panel"><br><b>The visual editor</b></td>
-    <td width="50%"><img src=".github/assets/screenshot-themes.png" alt="Choosing a theme in the admin panel"><br><b>Themes</b></td>
+    <td width="50%"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/screenshot-editor-dark.webp">
+  <img src=".github/assets/screenshot-editor-light.webp" alt="The visual editor in the admin">
+</picture><br><b>The visual editor</b></td>
+    <td width="50%"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/screenshot-themes-dark.webp">
+  <img src=".github/assets/screenshot-themes-light.webp" alt="Choosing a theme in the admin">
+</picture><br><b>Choosing a theme</b></td>
   </tr>
 </table>
 
-<sub>Screenshots use demo posts.</sub>
-
 ## Quick start
 
-**On Windows:** download `bloogla-x86_64-windows.exe` from the
+**Windows:** download `bloogla-x86_64-windows.exe` from the
 [latest release](https://github.com/dincertekin/bloogla/releases/latest) and
-open it. The setup page opens in your browser
-([what to click the first time](docs/running.md#on-your-computer)). On a
-Mac, use Docker.
+open it. The setup page opens in your browser.
 
-**On a server with Docker** (point your domain at the server first):
+**A server with Docker** (point your domain at the server first):
 
 ```bash
 docker run -d --name bloogla --restart unless-stopped -p 80:80 -p 443:443 \
@@ -65,142 +61,98 @@ docker run -d --name bloogla --restart unless-stopped -p 80:80 -p 443:443 \
 docker logs bloogla   # open the setup link it prints
 ```
 
-**On a server without Docker:** download the program from the
-[latest release](https://github.com/dincertekin/bloogla/releases/latest):
+**A Linux server without Docker:** download the program from the
+[latest release](https://github.com/dincertekin/bloogla/releases/latest), then:
 
 ```bash
 chmod +x bloogla-x86_64-linux
 BLOOGLA_TLS_DOMAINS=example.com ./bloogla-x86_64-linux
 ```
 
-HTTPS comes from Let's Encrypt by itself. More in
-[Running Bloogla](docs/running.md).
+The HTTPS certificate comes from Let's Encrypt by itself. On a Mac, use
+Docker. Everything else is in [Running Bloogla](docs/running.md).
 
 ## Features
 
-|                     |                                                                                              |
-| ------------------- | -------------------------------------------------------------------------------------------- |
-| **Writing**         | Visual editor, drafts and scheduling, a private link to share a draft, pages, categories and tags, images and short videos, revisions, a trash, changing many posts at once, YouTube and Vimeo embeds, formulas (`$E = mc^2$`, drawn with KaTeX) |
-| **Your site**       | Seven themes with light and dark mode (visitors can switch), a page or your latest posts as the home page, menus, search, comments and a contact form with spam protection, email subscriptions for new posts, an archive of every post by year, RSS (also for each category and tag), sitemap |
-| **Found on Google** | Meta tags, Open Graph, structured data, clean addresses with automatic redirects (and your own, for old addresses), verification tags for Google, Bing and Mastodon, Google News (news articles and a news sitemap) for news sites |
-| **Analytics**       | Views and referring sites per day, without cookies or personal data. Google Analytics, AdSense and similar services if you add them, and an `ads.txt` |
-| **People**          | Admins, editors and authors, two-factor login, password reset by email, light or dark admin for each person |
-| **Languages**       | English, Deutsch, Français, Lietuvių and Türkçe, for the admin panel, the theme and emails  |
-| **Moving in and out** | Import from WordPress (posts, pages, categories, tags, comments, images, old addresses), export as a WordPress file or Markdown |
-| **Peace of mind**   | Built-in HTTPS, daily backups (copied to S3-compatible storage if you like), one-click `.zip` backup and restore, a site health check on the Dashboard, signed updates you can install from Settings |
+- **Writing:** a visual editor, drafts, scheduled posts, pages, categories
+  and tags, pictures, videos and embeds, revisions and a trash.
+- **Your site:** seven themes in light and dark, menus, search, comments, a
+  contact form and email subscriptions.
+- **Found on Google:** clean addresses, a sitemap, RSS, structured data and
+  Google News.
+- **Analytics:** views and referring sites, without cookies. Google
+  Analytics or AdSense only if you add them.
+- **People:** admins, editors and authors, with two-factor login.
+- **Peace of mind:** built-in HTTPS, daily backups (also to S3-compatible
+  storage), one-click restore and signed updates.
+- **Moving in and out:** import from WordPress, export as a WordPress file
+  or Markdown.
+- **Five languages:** English, Deutsch, Français, Lietuvių and Türkçe.
 
 ## Themes
 
 <table>
   <tr>
-    <td align="center" width="25%"><img src="themes/default/static/preview.svg" alt="Default theme"><br><b>Default</b><br>A clean blog with a featured post</td>
-    <td align="center" width="25%"><img src="themes/folio/static/preview.svg" alt="Folio theme"><br><b>Folio</b><br>Photographs first</td>
-    <td align="center" width="25%"><img src="themes/notebook/static/preview.svg" alt="Notebook theme"><br><b>Notebook</b><br>Quiet writing, titles by year</td>
-    <td align="center" width="25%"><img src="themes/atelier/static/preview.svg" alt="Atelier theme"><br><b>Atelier</b><br>Warm, rounded and friendly</td>
+    <td align="center" width="25%"><img src="themes/default/static/preview.svg" alt="Default theme"><br><b>Default</b><br>A clean blog</td>
+    <td align="center" width="25%"><img src="themes/gazette/static/preview.svg" alt="Gazette theme"><br><b>Gazette</b><br>A newspaper</td>
+    <td align="center" width="25%"><img src="themes/story/static/preview.svg" alt="Story theme"><br><b>Story</b><br>Calm reading</td>
+    <td align="center" width="25%"><img src="themes/notebook/static/preview.svg" alt="Notebook theme"><br><b>Notebook</b><br>Quiet writing</td>
   </tr>
   <tr>
-    <td align="center" width="25%"><img src="themes/brief/static/preview.svg" alt="Brief theme"><br><b>Brief</b><br>News for a business or project</td>
-    <td align="center" width="25%"><img src="themes/story/static/preview.svg" alt="Story theme"><br><b>Story</b><br>Calm reading, Medium-style</td>
-    <td align="center" width="25%"><img src="themes/gazette/static/preview.svg" alt="Gazette theme"><br><b>Gazette</b><br>A newspaper front page</td>
+    <td align="center" width="25%"><img src="themes/brief/static/preview.svg" alt="Brief theme"><br><b>Brief</b><br>News for a business</td>
+    <td align="center" width="25%"><img src="themes/folio/static/preview.svg" alt="Folio theme"><br><b>Folio</b><br>Photographs first</td>
+    <td align="center" width="25%"><img src="themes/atelier/static/preview.svg" alt="Atelier theme"><br><b>Atelier</b><br>Warm and friendly</td>
     <td></td>
   </tr>
 </table>
 
-Pick one in **Appearance** and change its logo, colors and texts without
-touching code. Themes are plain HTML and CSS:
-[make your own](docs/themes.md).
+Change a theme's logo, colors and menu in **Appearance**, without code.
+Themes are plain HTML and CSS, so you can also [make your own](docs/themes.md).
 
 ## Questions
 
-**Is Bloogla a WordPress alternative?**
-Yes. It does what most WordPress blogs need (posts, pages, comments, themes,
-a visual editor, analytics and backups) in one program, with no PHP, no
-database server and no plugins to keep updated.
-
-**Can I move my WordPress site to Bloogla?**
-Yes. In WordPress, use **Tools → Export → All content**, then import the
-file in Bloogla's **Settings → Import & export**. Posts, pages, drafts,
-categories, tags, approved comments and images come along, and old addresses keep
-working. More in [Moving from WordPress](docs/running.md#moving-from-wordpress-and-exporting).
-
-**What do I need to run it?**
-A Linux server (x86_64 or ARM) or a Windows computer: the download is one
-program. Docker works too, also on a Mac. Point your domain at the server
-and Bloogla gets its HTTPS certificate from Let's Encrypt by itself.
-
 **Is it free?**
-Yes. Bloogla is open source under the MIT license, and there is no paid
-version.
+Yes. Bloogla is open source under the MIT license, with no paid version.
 
-**Does it track my visitors?**
-Not unless you choose to. Bloogla's own analytics count views and referring
-sites per day without cookies or stored IP addresses, and public pages load
-nothing from other servers: no web fonts, scripts or trackers. If you add a
-service such as Google Analytics or AdSense (Settings → Site), that service
-follows its own rules.
+**Can I move my WordPress site?**
+Yes. In WordPress, use **Tools → Export**, then import the file in
+Bloogla's **Settings → Import & export**. Posts, pages, categories, tags,
+comments and images come along, and old addresses keep working.
+[More](docs/running.md#moving-from-wordpress-and-exporting).
 
 **How do updates work?**
-On Linux, **Settings → Updates → Install** downloads the new version, checks
-its signature and restarts in a few seconds. Checking for new versions stays
-off until you turn it on. More in [Updating](docs/running.md#updating).
+Download a backup first (**Settings → Backup**). On Linux, **Settings →
+Updates → Install** checks the new version is a genuine, signed Bloogla and
+restarts in a few seconds. With Docker, pull the new image and start the
+container again; on Windows, replace the `.exe`.
+[More](docs/running.md#updating).
+
+**Does it track my visitors?**
+No. View counts use no cookies and store no IP addresses, and pages load
+nothing from other servers unless you add a service yourself.
 
 **What if I want to leave?**
-**Settings → Import & export** gives you a WordPress file, or Markdown files
-with your images. A backup `.zip` holds the whole site.
-
-**Can I make my own theme?**
-Yes. Themes are plain HTML and CSS: [Writing themes](docs/themes.md).
-
-**Which languages does it speak?**
-The admin panel, the themes and emails are in English, Deutsch, Français,
-Lietuvių and Türkçe. You can [add yours](docs/translating.md) without any
-programming.
-
-## Updating
-
-Download a backup first (**Settings → Backup**). Then:
-
-- **Linux:** **Settings → Updates → Install**. It checks the new version is
-  a genuine, signed Bloogla and restarts in a few seconds.
-- **Docker:** `docker pull ghcr.io/dincertekin/bloogla`, then start the
-  container again with the same command.
-- **Windows:** replace the `.exe` with the new one.
-
-[More about updating](docs/running.md#updating).
-
-## Documentation
-
-- [Running Bloogla](docs/running.md): servers, updates, backups, moving from WordPress
-- [Writing themes](docs/themes.md)
-- [Translating](docs/translating.md): no programming needed
-- [Security](docs/security.md)
-- [Contributing](CONTRIBUTING.md)
+Export everything as a WordPress file or as Markdown. A backup `.zip` holds
+the whole site.
 
 ## Contributing
 
 Bug reports, translations, themes and code are all welcome.
 
-- **Translate:** add your language in the browser with the
-  [translation guide](docs/translating.md).
-- **Code:** start with [CONTRIBUTING.md](CONTRIBUTING.md); `cargo run` gives
-  you a local site.
+- **Translate** into your language, no programming needed:
+  [how](docs/translating.md).
+- **Code:** start with [CONTRIBUTING.md](CONTRIBUTING.md).
 - **Security issue?** Please report it [privately](SECURITY.md).
 
-Built with [Rust](https://www.rust-lang.org), [axum](https://github.com/tokio-rs/axum),
-[SQLite](https://sqlite.org) and [htmx](https://htmx.org).
+More guides: [Running Bloogla](docs/running.md) ·
+[Writing themes](docs/themes.md) · [Security](docs/security.md) ·
+[Performance](docs/performance.md)
 
-## Would you like to support Bloogla?
+## Support Bloogla
 
-Bloogla is free, and it stays free. If it helps you, you can:
-
-- **[Buy me a coffee](https://buymeacoffee.com/dincertekin)**, or click
-  **Sponsor** at the top of the
-  [GitHub page](https://github.com/dincertekin/bloogla): it keeps the work
-  going.
-- **Give it a star** on GitHub, so more people find it.
-- **Tell a friend** who wants a website without the hassle.
-
-Thank you!
+Bloogla is free and stays free. If it helps you,
+[buy me a coffee](https://buymeacoffee.com/dincertekin), click **Sponsor**
+above, or give it a star so more people find it. Thank you!
 
 ## License
 
