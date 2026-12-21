@@ -34,18 +34,15 @@ no plugins. Copy it to a server, open the link it prints, and start writing.
   <img src=".github/assets/screenshot-site-light.webp" alt="A blog running on Bloogla with the default theme">
 </picture>
 
-<table>
-  <tr>
-    <td width="50%"><picture>
+<picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/screenshot-editor-dark.webp">
   <img src=".github/assets/screenshot-editor-light.webp" alt="The visual editor in the admin">
-</picture><br><b>The visual editor</b></td>
-    <td width="50%"><picture>
+</picture>
+
+<picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/screenshot-themes-dark.webp">
   <img src=".github/assets/screenshot-themes-light.webp" alt="Choosing a theme in the admin">
-</picture><br><b>Choosing a theme</b></td>
-  </tr>
-</table>
+</picture>
 
 ## Quick start
 
@@ -91,20 +88,10 @@ Docker. Everything else is in [Running Bloogla](docs/running.md).
 
 ## Themes
 
-<table>
-  <tr>
-    <td align="center" width="25%"><img src="themes/default/static/preview.svg" alt="Default theme"><br><b>Default</b><br>A clean blog</td>
-    <td align="center" width="25%"><img src="themes/gazette/static/preview.svg" alt="Gazette theme"><br><b>Gazette</b><br>A newspaper</td>
-    <td align="center" width="25%"><img src="themes/story/static/preview.svg" alt="Story theme"><br><b>Story</b><br>Calm reading</td>
-    <td align="center" width="25%"><img src="themes/notebook/static/preview.svg" alt="Notebook theme"><br><b>Notebook</b><br>Quiet writing</td>
-  </tr>
-  <tr>
-    <td align="center" width="25%"><img src="themes/brief/static/preview.svg" alt="Brief theme"><br><b>Brief</b><br>News for a business</td>
-    <td align="center" width="25%"><img src="themes/folio/static/preview.svg" alt="Folio theme"><br><b>Folio</b><br>Photographs first</td>
-    <td align="center" width="25%"><img src="themes/atelier/static/preview.svg" alt="Atelier theme"><br><b>Atelier</b><br>Warm and friendly</td>
-    <td></td>
-  </tr>
-</table>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/themes-dark.webp">
+  <img src=".github/assets/themes-light.webp" alt="The seven bundled themes: Default, a clean blog; Gazette, a newspaper; Story, calm reading; Notebook, quiet writing; Brief, news for a business; Folio, photographs first; Atelier, warm and friendly">
+</picture>
 
 Change a theme's logo, colors and menu in **Appearance**, without code.
 Themes are plain HTML and CSS, so you can also [make your own](docs/themes.md).
