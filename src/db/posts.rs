@@ -10,7 +10,7 @@ use crate::app::models::{CurrentUser, Post, PostForm};
 use crate::content::text::slugify;
 use crate::db::{or_log, tags};
 
-use sqlx::SqlitePool;
+use sqlx::{SqliteConnection, SqlitePool};
 
 /// Column list shared by every `Post` query. Keep in sync with the struct:
 /// a missing column makes `FromRow` fail at runtime, not at compile time.
@@ -25,6 +25,8 @@ pub const POST_SELECT: &str = "SELECT id, title, slug, content, cover_image,
          WHERE media.filename = substr(posts.cover_image, 10)) AS cover_thumb,
         COALESCE(views, 0) AS views, status, is_page, author_id,
         (SELECT NULLIF(name, '') FROM users WHERE users.id = posts.author_id) AS author_name,
+        (SELECT slug FROM users WHERE users.id = posts.author_id AND name != '') AS author_slug,
+        version,
         COALESCE(published_at, CURRENT_TIMESTAMP) AS published_at,
         COALESCE(created_at, CURRENT_TIMESTAMP) AS created_at, trashed_at
     FROM posts";
@@ -622,6 +624,8 @@ pub enum SaveError {
     NotFound,
     Forbidden,
     MissingTitle,
+    /// Someone else saved the post after it was opened in the editor.
+    Changed,
     Database,
 }
 
@@ -658,27 +662,29 @@ pub async fn create(
     if is_page && !me.can_edit_all() {
         return Err(SaveError::Forbidden);
     }
-    let title = form.title.trim();
+    let title = one_line(&form.title);
     if title.is_empty() {
         return Err(SaveError::MissingTitle);
     }
 
+    let tz = crate::db::settings::load(pool).await.timezone;
+
+    // Everything is saved together, or nothing is.
+    let mut tx = start_saving(pool).await?;
     let slug_source = match form.slug.as_deref().map(str::trim) {
         Some(custom) if !custom.is_empty() => custom,
-        _ => title,
+        _ => title.as_str(),
     };
-    let slug = unique_slug(pool, slug_source, None)
+    let slug = unique_slug(&mut tx, slug_source, None)
         .await
         .map_err(|e| database_error("generate slug", e))?;
-
-    let tz = crate::db::settings::load(pool).await.timezone;
     let post = form.to_post(0, is_page, Some(me.id), slug, tz);
     let id = sqlx::query(
         "INSERT INTO posts (title, slug, content, cover_image, status, published_at, is_page,
                             author_id)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     )
-    .bind(title)
+    .bind(&title)
     .bind(&post.slug)
     .bind(&post.content)
     .bind(&post.cover_image)
@@ -686,93 +692,147 @@ pub async fn create(
     .bind(&post.published_at)
     .bind(post.is_page)
     .bind(me.id)
-    .execute(pool)
+    .execute(&mut *tx)
     .await
     .map_err(|e| database_error("insert post", e))?
     .last_insert_rowid();
 
-    let tag_ids = tags::with_new(pool, &form.tag_ids, &form.new_tags).await;
-    tags::set_for_post(pool, id, &tag_ids).await;
-    crate::db::categories::set_for_post(pool, id, &form.category_ids).await;
+    save_tags_and_categories(&mut tx, id, form)
+        .await
+        .map_err(|e| database_error("save tags and categories", e))?;
+    tx.commit()
+        .await
+        .map_err(|e| database_error("save post", e))?;
     Ok(id)
 }
 
 /// Save changes to a post `me` may edit, keeping the previous version as a
 /// revision and redirecting the old address if the slug changed.
+///
+/// Refused with [`SaveError::Changed`] when someone else saved the post
+/// after `form` was opened, so nobody's work is replaced unnoticed.
 pub async fn update(
     pool: &SqlitePool,
     me: &CurrentUser,
     id: i64,
     form: &PostForm,
 ) -> Result<(), SaveError> {
-    let existing: Option<(String, bool, String, String, Option<i64>)> = or_log(
-        sqlx::query_as("SELECT slug, is_page, title, content, author_id FROM posts WHERE id = ?")
-            .bind(id)
-            .fetch_optional(pool)
-            .await,
-        "load post",
-    );
-    let (old_slug, is_page, old_title, old_content, author_id) =
+    let tz = crate::db::settings::load(pool).await.timezone;
+
+    // Everything is saved together, or nothing is. Other saves wait until
+    // this one is done, so what's read here can't change before it's written.
+    let mut tx = start_saving(pool).await?;
+    let existing: Option<(String, bool, String, String, Option<i64>, i64)> = sqlx::query_as(
+        "SELECT slug, is_page, title, content, author_id, version FROM posts WHERE id = ?",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|e| database_error("load post", e))?;
+    let (old_slug, is_page, old_title, old_content, author_id, version) =
         existing.ok_or(SaveError::NotFound)?;
     if !me.can_edit(author_id, is_page) {
         return Err(SaveError::Forbidden);
     }
-    let title = form.title.trim();
+    let title = one_line(&form.title);
     if title.is_empty() {
         return Err(SaveError::MissingTitle);
+    }
+    if form.version.is_some_and(|opened| opened != version) {
+        return Err(SaveError::Changed);
     }
 
     // The URL only changes when the slug is edited, so links keep working.
     let slug = match form.slug.as_deref().map(str::trim) {
         Some(custom) if !custom.is_empty() && custom != old_slug => {
-            unique_slug(pool, custom, Some(id))
+            unique_slug(&mut tx, custom, Some(id))
                 .await
                 .map_err(|e| database_error("generate slug", e))?
         }
         _ => old_slug.clone(),
     };
 
-    let tz = crate::db::settings::load(pool).await.timezone;
     let post = form.to_post(id, is_page, author_id, slug, tz);
     if old_title != title || old_content != post.content {
-        save_revision(pool, id, &old_title, &old_content).await;
+        save_revision(&mut tx, id, &old_title, &old_content)
+            .await
+            .map_err(|e| database_error("save revision", e))?;
     }
 
     sqlx::query(
         "UPDATE posts SET title = ?, slug = ?, content = ?, cover_image = ?, status = ?,
-                published_at = ?
+                published_at = ?, version = version + 1
          WHERE id = ?",
     )
-    .bind(title)
+    .bind(&title)
     .bind(&post.slug)
     .bind(&post.content)
     .bind(&post.cover_image)
     .bind(&post.status)
     .bind(&post.published_at)
     .bind(id)
-    .execute(pool)
+    .execute(&mut *tx)
     .await
     .map_err(|e| database_error("update post", e))?;
 
     if post.slug != old_slug {
-        let _ = sqlx::query("DELETE FROM slug_redirects WHERE old_slug = ?")
-            .bind(&post.slug)
-            .execute(pool)
-            .await;
-        let _ = sqlx::query(
-            "INSERT INTO slug_redirects (old_slug, post_id) VALUES (?, ?)
-             ON CONFLICT(old_slug) DO UPDATE SET post_id = excluded.post_id",
-        )
-        .bind(&old_slug)
-        .bind(id)
-        .execute(pool)
-        .await;
+        redirect_slug(&mut tx, id, &old_slug, &post.slug)
+            .await
+            .map_err(|e| database_error("redirect old address", e))?;
     }
+    save_tags_and_categories(&mut tx, id, form)
+        .await
+        .map_err(|e| database_error("save tags and categories", e))?;
+    tx.commit()
+        .await
+        .map_err(|e| database_error("save post", e))
+}
 
-    let tag_ids = tags::with_new(pool, &form.tag_ids, &form.new_tags).await;
-    tags::set_for_post(pool, id, &tag_ids).await;
-    crate::db::categories::set_for_post(pool, id, &form.category_ids).await;
+/// Start saving a post. `IMMEDIATE` makes a second save wait here for the
+/// first one, instead of failing halfway.
+async fn start_saving(
+    pool: &SqlitePool,
+) -> Result<sqlx::Transaction<'static, sqlx::Sqlite>, SaveError> {
+    pool.begin_with("BEGIN IMMEDIATE")
+        .await
+        .map_err(|e| database_error("start saving", e))
+}
+
+/// A title as typed, without line breaks or extra spaces (the title field
+/// wraps, so a pasted title can have them).
+fn one_line(title: &str) -> String {
+    title.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+async fn redirect_slug(
+    connection: &mut SqliteConnection,
+    id: i64,
+    old_slug: &str,
+    new_slug: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM slug_redirects WHERE old_slug = ?")
+        .bind(new_slug)
+        .execute(&mut *connection)
+        .await?;
+    sqlx::query(
+        "INSERT INTO slug_redirects (old_slug, post_id) VALUES (?, ?)
+         ON CONFLICT(old_slug) DO UPDATE SET post_id = excluded.post_id",
+    )
+    .bind(old_slug)
+    .bind(id)
+    .execute(&mut *connection)
+    .await?;
     Ok(())
+}
+
+async fn save_tags_and_categories(
+    connection: &mut SqliteConnection,
+    id: i64,
+    form: &PostForm,
+) -> Result<(), sqlx::Error> {
+    let tag_ids = tags::with_new(connection, &form.tag_ids, &form.new_tags).await?;
+    tags::set_for_post(connection, id, &tag_ids).await?;
+    crate::db::categories::set_for_post(connection, id, &form.category_ids).await
 }
 
 // ---- The trash, and changing many posts at once ----
@@ -852,7 +912,8 @@ pub async fn publish(pool: &SqlitePool, me: &CurrentUser, ids: &[i64]) -> Result
            published_at = CASE WHEN status = 'draft' AND datetime(published_at) <= datetime('now')
                                THEN datetime('now') ELSE published_at END,
            status = CASE WHEN datetime(published_at) > datetime('now')
-                         THEN 'scheduled' ELSE 'published' END
+                         THEN 'scheduled' ELSE 'published' END,
+           version = version + 1
          WHERE id = ? AND trashed_at IS NULL";
     change_each(pool, me, ids, sql, "publish").await
 }
@@ -863,7 +924,8 @@ pub async fn make_draft(
     me: &CurrentUser,
     ids: &[i64],
 ) -> Result<u64, SaveError> {
-    let sql = "UPDATE posts SET status = 'draft' WHERE id = ? AND trashed_at IS NULL";
+    let sql = "UPDATE posts SET status = 'draft', version = version + 1
+         WHERE id = ? AND trashed_at IS NULL";
     change_each(pool, me, ids, sql, "make draft").await
 }
 
@@ -908,32 +970,33 @@ pub async fn delete_old_trash(pool: &SqlitePool) {
 }
 
 /// Keep the version of a post that is about to be overwritten.
-async fn save_revision(pool: &SqlitePool, post_id: i64, title: &str, content: &str) {
-    let saved =
-        sqlx::query("INSERT INTO post_revisions (post_id, title, content) VALUES (?, ?, ?)")
-            .bind(post_id)
-            .bind(title)
-            .bind(content)
-            .execute(pool)
-            .await;
-    if let Err(e) = saved {
-        tracing::error!("Failed to save revision: {e}");
-        return;
-    }
-    let _ = sqlx::query(
+async fn save_revision(
+    connection: &mut SqliteConnection,
+    post_id: i64,
+    title: &str,
+    content: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("INSERT INTO post_revisions (post_id, title, content) VALUES (?, ?, ?)")
+        .bind(post_id)
+        .bind(title)
+        .bind(content)
+        .execute(&mut *connection)
+        .await?;
+    sqlx::query(
         "DELETE FROM post_revisions WHERE post_id = ? AND id NOT IN
            (SELECT id FROM post_revisions WHERE post_id = ? ORDER BY id DESC LIMIT ?)",
     )
     .bind(post_id)
     .bind(post_id)
     .bind(MAX_REVISIONS)
-    .execute(pool)
-    .await;
+    .execute(&mut *connection)
+    .await?;
+    Ok(())
 }
 
 /// A slug for `text` that no other post uses, adding `-2`, `-3`... if needed.
 pub async fn unique_slug(
-    pool: &SqlitePool,
+    connection: &mut SqliteConnection,
     text: &str,
     exclude_id: Option<i64>,
 ) -> Result<String, sqlx::Error> {
@@ -947,7 +1010,7 @@ pub async fn unique_slug(
                 .bind(&candidate)
                 .bind(exclude_id)
                 .bind(exclude_id)
-                .fetch_optional(pool)
+                .fetch_optional(&mut *connection)
                 .await?;
 
         if exists.is_none() && !RESERVED_SLUGS.contains(&candidate.as_str()) {

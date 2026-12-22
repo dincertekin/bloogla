@@ -4,18 +4,19 @@
 //! (so port 443 must be reachable from the internet), renewed automatically,
 //! and cached in `data/acme/`. Plain HTTP on port 80 redirects to HTTPS.
 
+use super::connections;
 use crate::app::config::TlsConfig;
 
 use axum::extract::Request;
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::Router;
+use axum_server::accept::DefaultAcceptor;
 use futures_util::StreamExt;
 use rustls_acme::caches::DirCache;
 use rustls_acme::AcmeConfig;
 use std::future::Future;
 use std::net::SocketAddr;
-use std::time::Duration;
 
 pub const CERT_CACHE_DIR: &str = "data/acme";
 
@@ -58,21 +59,12 @@ pub async fn serve(
     )
     .await?;
 
-    let handle = axum_server::Handle::new();
-    let shutdown_handle = handle.clone();
-    tokio::spawn(async move {
-        shutdown.await;
-        shutdown_handle.graceful_shutdown(Some(Duration::from_secs(10)));
-    });
-
     tracing::info!(
         "Serving HTTPS on {addr} for {} (certificates in {CERT_CACHE_DIR}/)",
         tls.domains.join(", ")
     );
     ready();
-    axum_server::from_tcp(listener)?
-        .handle(handle)
-        .acceptor(acceptor)
+    connections::server(listener, acceptor, shutdown)?
         .serve(app.into_make_service_with_connect_info::<SocketAddr>())
         .await?;
     Ok(())
@@ -83,7 +75,8 @@ async fn spawn_http_redirect(
     addr: SocketAddr,
     domains: Vec<String>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let listener = tokio::net::TcpListener::from_std(super::listen(addr)?)?;
+    let never = std::future::pending();
+    let server = connections::server(super::listen(addr)?, DefaultAcceptor::new(), never)?;
 
     let redirect = Router::new().fallback(move |req: Request| {
         let domains = domains.clone();
@@ -91,7 +84,7 @@ async fn spawn_http_redirect(
     });
 
     tokio::spawn(async move {
-        if let Err(e) = axum::serve(listener, redirect).await {
+        if let Err(e) = server.serve(redirect.into_make_service()).await {
             tracing::error!("HTTP redirect server stopped: {e}");
         }
     });

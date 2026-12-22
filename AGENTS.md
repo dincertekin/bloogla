@@ -49,6 +49,9 @@ cargo fmt
 cargo clippy --all-targets -- -D warnings   # CI fails on any warning
 ```
 
+After changing the admin's JavaScript, also run the
+[browser tests](browser-tests/README.md) (they need Node.js).
+
 The visual editor (`admin/static/js/visual-editor.js`) is built from
 `admin/visual-editor/` with `npm install && npm run build`. Never edit the
 built file.
@@ -70,6 +73,7 @@ built file.
 - `src/i18n/`: `de.rs`, `fr.rs`, `lt.rs`, `tr.rs` map English → each
   language; `mod.rs` has `THEME_STRINGS`
 - `src/tests/`: full-request tests with `TestSite` (fresh database each)
+- `browser-tests/`: the admin in a real browser (Playwright)
 - `admin/static/js/admin.js`: shared admin behaviour, documented at the top
 - `themes/`: the seven bundled themes, embedded and installed on start
 - `migrations/`: SQL migrations, applied on start

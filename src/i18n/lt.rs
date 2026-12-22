@@ -884,6 +884,17 @@ pub const LANGUAGE: Language = Language {
         ("Pictures are cropped to this shape; the post shows them whole.", "Paveikslėliai apkerpami pagal šią formą; įraše jie rodomi visi."),
         ("Group posts by year", "Grupuoti įrašus pagal metus"),
         ("Off: one list, newest first, each with its date.", "Išjungus: vienas sąrašas, naujausi pirmi, kiekvienas su data."),
+        ("This was saved somewhere else after you opened it, so your changes aren't saved yet. Open it in a new tab to see the other version. If you save again, yours replaces it and the other one stays in Earlier versions.", "Tai buvo išsaugota kitur po to, kai jūs tai atidarėte, todėl jūsų pakeitimai dar neišsaugoti. Atidarykite naujame skirtuke, kad pamatytumėte kitą versiją. Jei išsaugosite dar kartą, jūsų versija ją pakeis, o kita liks skiltyje „Ankstesnės versijos“."),
+        ("This description is too long. It can have up to 300 characters.", "Šis aprašymas per ilgas. Jį gali sudaryti iki 300 simbolių."),
+        ("The text about you is too long. It can have up to 500 characters.", "Tekstas apie jus per ilgas. Jį gali sudaryti iki 500 simbolių."),
+        ("Posts by {name} on {site}.", "{name} įrašai svetainėje {site}."),
+        ("Description (optional)", "Aprašymas (neprivaloma)"),
+        ("Shown at the top of the category's page and in search results.", "Rodomas kategorijos puslapio viršuje ir paieškos rezultatuose."),
+        ("Description of {name}", "{name}: aprašymas"),
+        ("A few words about you (optional)", "Keli žodžiai apie jus (neprivaloma)"),
+        ("Shown with your photo on your own page, which lists your posts.", "Rodoma kartu su jūsų nuotrauka jūsų puslapyje, kuriame pateikiami jūsų įrašai."),
+        ("Photo (optional)", "Nuotrauka (neprivaloma)"),
+        ("View your page", "Peržiūrėti jūsų puslapį"),
     ],
 };
 

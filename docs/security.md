@@ -73,6 +73,8 @@ How Bloogla protects your site. To report a problem, see
   over `https://`. Styles, other tags and `on...=` attributes are always
   refused. Turning it on or off, and every change to the code, is written to
   the security log.
+- **Silent connections are closed** after 30 seconds, so nobody can fill the
+  server by opening connections and leaving them.
 - **Themes** only publish their `static/` folder.
 - **Updates are signed.** Bloogla installs only programs signed with
   Bloogla's release key.

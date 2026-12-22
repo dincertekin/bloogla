@@ -3,7 +3,7 @@
 <article class="feed-item">
     <div class="feed-text">
         {% if post.author_name %}
-        <p class="feed-author"><span class="avatar avatar-small" aria-hidden="true">{{ post.author_name | truncate(length=1, end="") | upper }}</span>{{ post.author_name }}</p>
+        <p class="feed-author"><span class="avatar avatar-small" aria-hidden="true">{{ post.author_name | truncate(length=1, end="") | upper }}</span>{% if post.author_url %}<a href="{{ post.author_url }}">{{ post.author_name }}</a>{% else %}{{ post.author_name }}{% endif %}</p>
         {% endif %}
         <h2 class="feed-title"><a href="{{ post.url }}">{{ post.title }}</a></h2>
         <p class="feed-excerpt">{{ post.content | safe }}</p>

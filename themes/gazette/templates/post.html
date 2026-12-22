@@ -10,7 +10,7 @@
         <div class="article-byline">
             {% if post.author_name %}
             {% set author_escaped = post.author_name | escape %}
-            {% set author_html = '<span class="byline-name p-author h-card">' ~ author_escaped ~ '</span>' %}
+            {% if post.author_url %}{% set author_html = '<a class="byline-name p-author h-card" href="' ~ post.author_url ~ '">' ~ author_escaped ~ '</a>' %}{% else %}{% set author_html = '<span class="byline-name p-author h-card">' ~ author_escaped ~ '</span>' %}{% endif %}
             <p class="byline-by">{{ t.by_name | replace(from="{name}", to=author_html) | safe }}</p>
             {% endif %}
             <p class="byline">

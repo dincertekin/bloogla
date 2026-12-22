@@ -17,6 +17,7 @@ pub mod users;
 
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
 use sqlx::SqlitePool;
+use std::path::Path;
 use std::str::FromStr;
 use std::time::Duration;
 
@@ -32,13 +33,19 @@ pub async fn connect(database_url: &str) -> Result<SqlitePool, Box<dyn std::erro
         .busy_timeout(Duration::from_secs(5))
         .foreign_keys(true);
 
+    let folder = options
+        .get_filename()
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_default();
+
     let pool = SqlitePoolOptions::new()
         .max_connections(10)
         .after_release(|connection, _| Box::pin(still_usable(connection)))
         .connect_with(options)
         .await?;
 
-    refuse_pre_release_database(&pool, &MIGRATOR).await?;
+    prepare_for_migrations(&pool, &folder, &MIGRATOR).await?;
     MIGRATOR.run(&pool).await?;
 
     Ok(pool)
@@ -60,11 +67,11 @@ async fn still_usable(connection: &mut sqlx::SqliteConnection) -> Result<bool, s
     Ok(!connection.is_in_transaction())
 }
 
-/// Databases made by development versions of Bloogla (before the schema was
-/// merged into one file) can't be upgraded. Say so plainly instead of
-/// sqlx's "previously applied but is missing" error.
-async fn refuse_pre_release_database(
+/// Check an existing database before new migrations change it, and save a
+/// copy of it first (in `backups/` next to it), so an update can be undone.
+async fn prepare_for_migrations(
     pool: &SqlitePool,
+    folder: &Path,
     migrator: &sqlx::migrate::Migrator,
 ) -> Result<(), String> {
     let applied: Vec<i64> = sqlx::query_scalar("SELECT version FROM _sqlx_migrations")
@@ -72,6 +79,19 @@ async fn refuse_pre_release_database(
         .await
         .unwrap_or_default(); // No table yet: a new database.
     let known: Vec<i64> = migrator.iter().map(|m| m.version).collect();
+    let newest_known = known.iter().max().copied().unwrap_or(0);
+
+    if applied.iter().any(|version| *version > newest_known) {
+        let copy = match crate::services::backup::newest_before_update(folder) {
+            Some(copy) => format!(" The copy saved before the update is {}.", copy.display()),
+            None => String::new(),
+        };
+        return Err(format!(
+            "Your site was last used with a newer version of Bloogla, and this older one can't \
+             read it. Nothing is lost: start the newer version again. To go back to this \
+             version instead, follow \"Undoing an update\" in docs/running.md.{copy}"
+        ));
+    }
     if applied.iter().any(|version| !known.contains(version)) {
         return Err(
             "This database was made by a development version of Bloogla and can't be \
@@ -79,6 +99,50 @@ async fn refuse_pre_release_database(
                     fresh one."
                 .into(),
         );
+    }
+
+    accept_windows_line_endings(pool, migrator)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let is_update = !applied.is_empty() && known.iter().any(|v| !applied.contains(v));
+    if is_update {
+        // An update never stops a site: without a copy (a full disk) it goes
+        // on, because migrations only add to the database.
+        if let Err(e) = crate::services::backup::save_before_update(pool, folder).await {
+            tracing::error!("Could not save a copy of the database before the update: {e}");
+        }
+    }
+    Ok(())
+}
+
+/// The database remembers a checksum of each migration it has had. Up to
+/// 1.5, the Windows program was built with Windows line endings (`\r\n`), so
+/// its checksums differ although the migrations are the same. Replace those,
+/// so a site from Windows also opens on Linux, and with later versions.
+async fn accept_windows_line_endings(
+    pool: &SqlitePool,
+    migrator: &sqlx::migrate::Migrator,
+) -> Result<(), sqlx::Error> {
+    use sha2::{Digest, Sha384};
+
+    let stored: Vec<(i64, Vec<u8>)> =
+        sqlx::query_as("SELECT version, checksum FROM _sqlx_migrations")
+            .fetch_all(pool)
+            .await
+            .unwrap_or_default(); // No table yet: a new database.
+    for migration in migrator.iter() {
+        let windows = Sha384::digest(migration.sql.replace('\n', "\r\n").as_bytes());
+        let from_windows = stored
+            .iter()
+            .any(|(version, sum)| *version == migration.version && sum[..] == windows[..]);
+        if from_windows {
+            sqlx::query("UPDATE _sqlx_migrations SET checksum = ? WHERE version = ?")
+                .bind(migration.checksum.as_ref())
+                .bind(migration.version)
+                .execute(pool)
+                .await?;
+        }
     }
     Ok(())
 }

@@ -782,3 +782,110 @@ async fn a_news_site_is_ready_for_google_news() {
         .body
         .contains("/news-sitemap.xml"));
 }
+
+/// Save post 1 as someone who opened it when it had this `version`.
+async fn save_opened_at(site: &mut TestSite, version: &str, content: &str) -> super::Page {
+    site.post(
+        "/admin/posts/1/edit",
+        &[
+            ("title", "Shared story"),
+            ("content", content),
+            ("status", "published"),
+            ("new_tags", content),
+            ("version", version),
+        ],
+    )
+    .await
+}
+
+#[tokio::test]
+async fn saving_over_someone_elses_changes_asks_first() {
+    let mut site = TestSite::with_owner().await;
+    site.publish("Shared story", "published").await;
+    let editor = site.get("/admin/posts/1/edit").await.body;
+    assert!(editor.contains(r#"name="version" value="0""#), "{editor}");
+
+    // Two people opened it; the first one saves.
+    let first = save_opened_at(&mut site, "0", "Adas").await;
+    assert_eq!(first.status, StatusCode::SEE_OTHER);
+
+    // The second is told, keeps their text, and nothing is changed: not the
+    // tags either.
+    let second = save_opened_at(&mut site, "0", "Bens").await;
+    assert_eq!(second.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(
+        second.body.contains("saved somewhere else"),
+        "{}",
+        second.body
+    );
+    assert!(second.body.contains(">Bens</textarea>"));
+    assert!(second.body.contains(r#"name="version" value="1""#));
+    assert!(site.get("/post/shared-story").await.body.contains("Adas"));
+    assert_eq!(site.get("/tag/bens").await.status, StatusCode::NOT_FOUND);
+
+    // Saving again goes through; the other text stays as an earlier version.
+    let again = save_opened_at(&mut site, "1", "Bens").await;
+    assert_eq!(again.status, StatusCode::SEE_OTHER);
+    let kept: Vec<String> =
+        sqlx::query_scalar("SELECT content FROM post_revisions ORDER BY id DESC LIMIT 1")
+            .fetch_all(&site.pool)
+            .await
+            .unwrap();
+    assert_eq!(kept, ["Adas"]);
+}
+
+#[tokio::test]
+async fn unpublishing_from_the_list_counts_as_a_change() {
+    let mut site = TestSite::with_owner().await;
+    site.publish("Shared story", "published").await;
+    site.post("/admin/posts/bulk", &[("action", "draft"), ("ids", "1")])
+        .await;
+    let status: String = sqlx::query_scalar("SELECT status FROM posts")
+        .fetch_one(&site.pool)
+        .await
+        .unwrap();
+    assert_eq!(status, "draft");
+    // An editor opened before doesn't publish it again unnoticed.
+    let saved = save_opened_at(&mut site, "0", "Text").await;
+    assert_eq!(saved.status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+async fn a_post_is_saved_completely_or_not_at_all() {
+    let mut site = TestSite::with_owner().await;
+    site.publish("Shared story", "published").await;
+    // Keeping the earlier version fails, like on a full disk.
+    sqlx::query(
+        "CREATE TRIGGER full_disk BEFORE INSERT ON post_revisions
+         BEGIN SELECT RAISE(ABORT, 'full'); END",
+    )
+    .execute(&site.pool)
+    .await
+    .unwrap();
+    let saved = save_opened_at(&mut site, "0", "New text").await;
+    assert_eq!(saved.status, StatusCode::INTERNAL_SERVER_ERROR);
+    let (content, version): (String, i64) = sqlx::query_as("SELECT content, version FROM posts")
+        .fetch_one(&site.pool)
+        .await
+        .unwrap();
+    assert_eq!((content.as_str(), version), ("Some **text** to read.", 0));
+    assert_eq!(
+        site.get("/tag/new-text").await.status,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn a_title_with_line_breaks_becomes_one_line() {
+    let mut site = TestSite::with_owner().await;
+    site.post(
+        "/admin/posts",
+        &[("title", " A long\r\n title "), ("status", "published")],
+    )
+    .await;
+    let title: String = sqlx::query_scalar("SELECT title FROM posts")
+        .fetch_one(&site.pool)
+        .await
+        .unwrap();
+    assert_eq!(title, "A long title");
+}

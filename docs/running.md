@@ -49,11 +49,71 @@ chmod +x bloogla
 BLOOGLA_TLS_DOMAINS=example.com ./bloogla   # open the setup link it prints
 ```
 
-Keep it running with a systemd service or `tmux`. Bloogla gets its HTTPS
-certificate from Let's Encrypt by itself.
+Bloogla gets its HTTPS certificate from Let's Encrypt by itself. To keep it
+running, also after the server restarts, see
+[the next section](#keep-it-running-on-linux).
 
 To try it without a domain, leave out `BLOOGLA_TLS_DOMAINS` and open
 `http://localhost:8080`.
+
+### Keep it running on Linux
+
+Most Linux servers have systemd, which starts Bloogla with the server and
+again if it ever stops. Run these as root (or with `sudo`), with the program
+you downloaded in the current folder:
+
+```bash
+useradd --system --home-dir /opt/bloogla --shell /usr/sbin/nologin bloogla
+mkdir -p /opt/bloogla
+mv bloogla /opt/bloogla/
+chown -R bloogla:bloogla /opt/bloogla
+```
+
+Save this as `/etc/systemd/system/bloogla.service`, with your own domain:
+
+```ini
+[Unit]
+Description=Bloogla
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=bloogla
+WorkingDirectory=/opt/bloogla
+ExecStart=/opt/bloogla/bloogla
+Environment=BLOOGLA_TLS_DOMAINS=example.com
+Restart=on-failure
+RestartSec=5
+# Ports 80 and 443, without running as root
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+# Bloogla can only change its own folder
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/opt/bloogla
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Then start it, and find the setup link in its log:
+
+```bash
+systemctl daemon-reload
+systemctl enable --now bloogla
+journalctl -u bloogla
+```
+
+Updates in **Settings → Updates** work as usual. For the
+[commands](#commands), go to the folder and use Bloogla's account:
+`cd /opt/bloogla && sudo -u bloogla ./bloogla reset-password`.
+
+### Watching that it's up
+
+Point an uptime monitor at `/health`. It answers 200 while the site works,
+and 503 when the database can't be read.
 
 ## Configuration
 
@@ -87,13 +147,33 @@ bloogla disable-2fa EMAIL        # turn off two-factor login for someone who los
 Download a backup first (**Settings → Backup**). Then:
 
 - **Linux:** **Settings → Updates → Install**. Bloogla downloads the new
-  version, checks its signature and restarts in a few seconds. The old
-  program stays as `bloogla.old`; rename it back to undo.
+  version, checks its signature and restarts in a few seconds.
 - **Docker:** `docker pull ghcr.io/dincertekin/bloogla`, then
   `docker rm -f bloogla` and run the same `docker run` command again. Your
   site is in the `bloogla` volume.
 - **Windows:** close Bloogla, replace the `.exe` with the new one, and open it.
 - **Mac:** build the new version again.
+
+When a new version changes the database, Bloogla first saves a copy of it as
+`data/backups/before-update-….db` (the last 3 are kept).
+
+### Undoing an update
+
+An older version can't read a database that a newer one has changed, so put
+the copy back too. **What was written since the update is lost**, so download
+a backup first if you can.
+
+1. Stop Bloogla.
+2. Put the old program back: on Linux, rename `bloogla.old` to `bloogla`. On
+   Windows, use the old `.exe`. With Docker, use the old version's image, like
+   `ghcr.io/dincertekin/bloogla:1.5.0`.
+3. If there is a `before-update-….db` from the day of the update: in `data/`,
+   delete `bloogla.db-wal` and `bloogla.db-shm`, rename `bloogla.db` to
+   `bloogla-newer.db`, and copy `backups/before-update-….db` to `bloogla.db`.
+   Without one, the update didn't change the database: skip this step.
+4. Start Bloogla.
+
+### Checking for new versions
 
 Bloogla only asks GitHub for new versions if you tick **Check for new
 versions every day** in Settings → Updates. It can also install them by
@@ -142,6 +222,13 @@ expect many subscribers.
 
 Each tag also has its own feed, for readers who follow one topic:
 `/tag/recipes/rss.xml`.
+
+## Author pages
+
+Everyone who writes has a page with their posts, like `/author/ada-lovelace`,
+from their first public post. Their name on a post leads to it. To add a photo
+and a few words, click your name at the bottom of the admin's menu
+(**Profile**). The address is made from your name once and stays the same if you change it.
 
 ## Moving from WordPress, and exporting
 

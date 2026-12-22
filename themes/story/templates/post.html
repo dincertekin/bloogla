@@ -11,7 +11,7 @@
             <span class="avatar" aria-hidden="true">{{ post.author_name | truncate(length=1, end="") | upper }}</span>
             {% endif %}
             <div>
-                {% if post.author_name %}<p class="byline-name p-author h-card">{{ post.author_name }}</p>{% endif %}
+                {% if post.author_name %}<p class="byline-name p-author h-card">{% if post.author_url %}<a href="{{ post.author_url }}">{{ post.author_name }}</a>{% else %}{{ post.author_name }}{% endif %}</p>{% endif %}
                 <p class="byline-meta">
                     <span>{{ t.n_min_read | replace(from="{n}", to=post.reading_time ~ "") }}</span>
                     <span aria-hidden="true">·</span>

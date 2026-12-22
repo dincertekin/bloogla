@@ -36,6 +36,7 @@ news).
 | `post.html`    | One post                                | Yes      |
 | `tag.html`     | Posts with a tag                        | Yes      |
 | `category.html` | Posts in a category (else `tag.html`)  | No       |
+| `author.html`  | Someone's posts, at `/author/name` (else `tag.html`) | No |
 | `page.html`    | A page (else `post.html`)               | No       |
 | `archive.html` | Every post by year, at `/archive` (else `page.html`) | No |
 | `404.html`     | "Page not found"                        | No       |
@@ -72,11 +73,16 @@ Refer to other templates by their path in the theme:
 search results include pages) and `pagination` (`current`, `total_pages`,
 `prev_url`, `next_url`). A tag's page has `tag_name`; a category's page
 has `category_name`, and `tag_name` with the same value, so themes without
-`category.html` show it with `tag.html`.
+`category.html` show it with `tag.html`. It also has `category_description`,
+plain text that's empty when nobody wrote one (each of `categories` has it
+too, as `description`). An author's page has `author`, with `name`, `bio`
+(plain text) and `photo` (an address; both can be empty), and `tag_name`
+with their name. Both were added in Bloogla 1.6.
 
 **A post or page:** `post` and `content_html` (the text, as HTML). `post`
 includes `title`, `url`, `created_at` (the date, ready to show),
-`reading_time`, `tags`, `categories` (since 1.5), `views`, `author_name` and the cover: `cover_image`,
+`reading_time`, `tags`, `categories` (since 1.5), `views`, `author_name`,
+`author_url` (their page, since 1.6; empty when there's none) and the cover: `cover_image`,
 `cover_width`, `cover_height`, and `cover_small` and `cover_thumb` (800 and
 400 pixels wide, for `srcset`).
 

@@ -255,6 +255,15 @@ pub async fn load(pool: &SqlitePool) -> Arc<Settings> {
     }
 }
 
+/// Whether the database answers. Reads the table itself, not the copy in
+/// memory (for `/health`).
+pub async fn is_readable(pool: &SqlitePool) -> bool {
+    sqlx::query("SELECT key FROM settings LIMIT 1")
+        .fetch_optional(pool)
+        .await
+        .is_ok()
+}
+
 /// Settings stored encrypted (see `app/secrets.rs`).
 const SECRET_KEYS: &[&str] = &["smtp_password", "storage_secret_key"];
 

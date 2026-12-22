@@ -5,8 +5,9 @@ use crate::app::models::Post;
 use crate::app::state::AppState;
 use crate::content::markdown::excerpt;
 use crate::content::text::{escape_html, to_iso8601, to_rfc2822, url_encode};
-use crate::db::{categories, posts, settings, tags};
+use crate::db::{categories, posts, settings, tags, users};
 use crate::handlers::site::not_found;
+use crate::handlers::site::pages::author_path;
 use crate::server::routes::post_path;
 
 use axum::extract::{Path, State};
@@ -15,6 +16,9 @@ use axum::response::{IntoResponse, Redirect, Response};
 
 const XML: [(header::HeaderName, &str); 1] =
     [(header::CONTENT_TYPE, "application/xml; charset=utf-8")];
+
+/// How long the database may take to answer before `/health` reports a problem.
+const HEALTH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Posts in the RSS feed.
 const FEED_SIZE: i64 = 20;
@@ -186,12 +190,16 @@ pub async fn sitemap(State(state): State<AppState>) -> Response {
         ));
     }
 
-    // Categories are the site's sections, worth finding on their own.
-    for category in categories::listed(&state.pool).await {
-        let loc = escape_html(&format!(
-            "{base_url}/category/{}",
-            url_encode(&category.slug)
-        ));
+    // Categories are the site's sections, and writers have their own pages:
+    // both are worth finding on their own.
+    let sections = categories::listed(&state.pool).await;
+    let authors = users::listed_authors(&state.pool).await;
+    let paths = sections
+        .iter()
+        .map(|category| format!("/category/{}", url_encode(&category.slug)))
+        .chain(authors.iter().map(|author| author_path(&author.slug)));
+    for path in paths {
+        let loc = escape_html(&format!("{base_url}{path}"));
         urls.push_str(&format!(
             r#"<url>
                 <loc>{loc}</loc>
@@ -300,7 +308,12 @@ pub async fn shared_theme_file(uri: axum::http::Uri) -> Response {
     ([(header::CONTENT_TYPE, kind)], bytes).into_response()
 }
 
-/// GET /health -> 200 OK while the server is running (for uptime monitors).
-pub async fn health() -> StatusCode {
-    StatusCode::OK
+/// GET /health -> 200 OK while the site works (for uptime monitors), or 503
+/// when its database can't be read or doesn't answer within a few seconds.
+pub async fn health(State(state): State<AppState>) -> StatusCode {
+    let check = settings::is_readable(&state.pool);
+    match tokio::time::timeout(HEALTH_TIMEOUT, check).await {
+        Ok(true) => StatusCode::OK,
+        _ => StatusCode::SERVICE_UNAVAILABLE,
+    }
 }

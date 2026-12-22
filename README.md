@@ -79,7 +79,8 @@ Docker. Everything else is in [Running Bloogla](docs/running.md).
   Google News.
 - **Analytics:** views and referring sites, without cookies. Google
   Analytics or AdSense only if you add them.
-- **People:** admins, editors and authors, with two-factor login.
+- **People:** admins, editors and authors, each with their own page and
+  two-factor login.
 - **Peace of mind:** built-in HTTPS, daily backups (also to S3-compatible
   storage), one-click restore and signed updates.
 - **Moving in and out:** import from WordPress, export as a WordPress file

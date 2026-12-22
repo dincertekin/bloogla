@@ -1,5 +1,6 @@
 // The theme options page (admin/templates/theme_options.html): colors with a
-// reset button, and images chosen from the media library.
+// reset button, and images chosen from the media library. The profile page
+// uses the images part for your photo.
 //
 // Saving swaps in a fresh copy of the form, so these listen on the whole
 // page and find the field from the element that was used.

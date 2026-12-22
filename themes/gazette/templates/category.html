@@ -6,6 +6,7 @@
 {# A category is a newspaper section. #}
 <header class="section-header">
     <h1 class="section-name">{{ category_name }}</h1>
+    {% if category_description %}<p class="intro-text">{{ category_description }}</p>{% endif %}
 </header>
 
 {% for post in posts %}

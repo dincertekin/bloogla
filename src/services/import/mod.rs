@@ -332,7 +332,10 @@ async fn summarize(state: &AppState, export: &Export) -> Summary {
 /// Whether a post here already uses `slug` (or it's one Bloogla keeps for
 /// itself, like `admin`).
 async fn is_taken(state: &AppState, slug: &str) -> bool {
-    match posts::unique_slug(&state.pool, slug, None).await {
+    let Ok(mut connection) = state.pool.acquire().await else {
+        return true;
+    };
+    match posts::unique_slug(&mut connection, slug, None).await {
         Ok(free) => free != slug,
         Err(_) => true,
     }
@@ -561,10 +564,12 @@ async fn insert_post(
     };
     let id = posts::add_imported(&state.pool, &new_post).await?;
 
-    let tag_ids = tags::with_new(&state.pool, &[], &[item.tags.join(",")]).await;
-    tags::set_for_post(&state.pool, id, &tag_ids).await;
     let category_ids = categories::ids_for_names(&state.pool, &item.categories).await;
-    categories::set_for_post(&state.pool, id, &category_ids).await;
+    let mut tx = state.pool.begin().await?;
+    let tag_ids = tags::with_new(&mut tx, &[], &[item.tags.join(",")]).await?;
+    tags::set_for_post(&mut tx, id, &tag_ids).await?;
+    categories::set_for_post(&mut tx, id, &category_ids).await?;
+    tx.commit().await?;
 
     // A WordPress address Bloogla had to change (`künefe` → `kunefe`) still
     // leads here: old links end with it (see `site::pages::fallback`).

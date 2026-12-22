@@ -1,0 +1,4 @@
+# Text files have the same line endings everywhere. Migrations are built into
+# the program, and the database remembers their exact bytes: a Windows build
+# with other line endings couldn't open a site from Linux.
+* text=auto eol=lf

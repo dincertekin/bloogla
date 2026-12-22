@@ -1,6 +1,7 @@
 //! The Dashboard's "Site health" card: what's fine and what to fix.
 
 use super::TestSite;
+use axum::http::StatusCode;
 
 #[tokio::test]
 async fn site_health_says_what_to_fix() {
@@ -42,4 +43,18 @@ async fn only_admins_see_site_health() {
     let dashboard = site.get("/admin").await.body;
     assert!(dashboard.contains("Overview"), "signed in as the author");
     assert!(!dashboard.contains("Site health"));
+}
+
+#[tokio::test]
+async fn the_health_address_notices_a_broken_database() {
+    let mut site = TestSite::with_owner().await;
+    assert_eq!(site.get("/health").await.status, StatusCode::OK);
+    sqlx::query("ALTER TABLE settings RENAME TO gone")
+        .execute(&site.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        site.get("/health").await.status,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
 }

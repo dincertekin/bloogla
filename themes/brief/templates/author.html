@@ -1,0 +1,25 @@
+{% extends "templates/layout.html" %}
+
+{% block title %}{{ author.name }} - {{ blog_name }}{% endblock %}
+
+{% block band %}
+<section class="band"><div class="container">
+<header class="author-intro">
+    {% if author.photo %}<img class="author-photo" src="{{ author.photo }}" alt="" width="80" height="80">{% endif %}
+    <div>
+        <h1>{{ author.name }}</h1>
+        {% if author.bio %}<p class="intro-text">{{ author.bio }}</p>{% endif %}
+    </div>
+</header>
+</div></section>
+{% endblock %}
+
+{% block content %}
+<section class="rows">
+    {% for post in posts %}
+    {% include "templates/row.html" %}
+    {% endfor %}
+</section>
+
+{% include "templates/pagination.html" %}
+{% endblock %}

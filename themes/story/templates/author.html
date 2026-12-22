@@ -1,0 +1,25 @@
+{% extends "templates/layout.html" %}
+
+{% block title %}{{ author.name }} - {{ blog_name }}{% endblock %}
+
+{% block content %}
+<header class="author-intro">
+    {% if author.photo %}<img class="author-photo" src="{{ author.photo }}" alt="" width="80" height="80">{% endif %}
+    <div>
+        <h1 class="topic-title">{{ author.name }}</h1>
+        {% if author.bio %}<p class="intro-text">{{ author.bio }}</p>{% endif %}
+    </div>
+</header>
+
+<div class="feed-layout{% if theme_options.show_sidebar %}{% else %} no-sidebar{% endif %}">
+    <section class="feed">
+        {% for post in posts %}
+        {% include "templates/post_card.html" %}
+        {% endfor %}
+
+        {% include "templates/pagination.html" %}
+    </section>
+
+    {% if theme_options.show_sidebar %}{% include "templates/sidebar.html" %}{% endif %}
+</div>
+{% endblock %}

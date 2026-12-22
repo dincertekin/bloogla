@@ -1,7 +1,7 @@
 //! People who can sign in: loading the person making a request (from their
 //! session) and changing passwords.
 
-use crate::app::models::{ColorScheme, CurrentUser, Role};
+use crate::app::models::{Author, ColorScheme, CurrentUser, Role};
 use crate::db::{or_log, settings};
 use crate::i18n::Lang;
 
@@ -88,7 +88,7 @@ pub async fn set_dashboard_layout(
         .map(|_| ())
 }
 
-/// Save someone's name, email and language. A new email signs the account
+/// Save someone's name, email, language and what their page shows. A new email signs the account
 /// out on every device and cancels emailed reset links, which went to the
 /// old address. Returns the account's session version (new if it changed).
 pub async fn update_profile(
@@ -97,18 +97,23 @@ pub async fn update_profile(
     name: &str,
     email: &str,
     language: &str,
+    bio: &str,
+    photo: &str,
 ) -> Result<i64, sqlx::Error> {
     let email_changes = !email.eq_ignore_ascii_case(&me.email);
     // A transaction: the change and the cancelled links are saved together,
     // or not at all.
     let mut tx = pool.begin().await?;
     let version = sqlx::query_scalar(
-        "UPDATE users SET name = ?, email = ?, language = ?, session_version = session_version + ?
+        "UPDATE users SET name = ?, email = ?, language = ?, bio = ?, photo = ?,
+                session_version = session_version + ?
          WHERE id = ? RETURNING session_version",
     )
     .bind(name)
     .bind(email)
     .bind(language)
+    .bind(bio)
+    .bind(photo)
     .bind(i64::from(email_changes))
     .bind(me.id)
     .fetch_one(&mut *tx)
@@ -117,6 +122,7 @@ pub async fn update_profile(
         cancel_reset_links(&mut tx, me.id).await?;
     }
     tx.commit().await?;
+    give_addresses(pool).await;
     Ok(version)
 }
 
@@ -406,6 +412,7 @@ pub async fn create_owner(
     }
     tx.commit().await?;
     crate::db::settings::invalidate();
+    give_addresses(pool).await;
     Ok(Some(user_id))
 }
 
@@ -434,6 +441,7 @@ pub async fn create(
             .bind(role.as_str())
             .execute(pool)
             .await?;
+    give_addresses(pool).await;
     Ok(result.last_insert_rowid())
 }
 
@@ -463,6 +471,93 @@ pub async fn delete(pool: &SqlitePool, id: i64, new_author: i64) -> Result<bool,
         .rows_affected();
     tx.commit().await?;
     Ok(deleted > 0)
+}
+
+// ---- Author pages (/author/name) ----
+
+/// Give everyone who has a name but no page address yet one made from their
+/// name. Called on start (for accounts from before 1.6) and when an account
+/// is added or changed. An address never changes afterwards, so links to it
+/// keep working when someone changes their name.
+pub async fn give_addresses(pool: &SqlitePool) {
+    if let Err(e) = try_give_addresses(pool).await {
+        // Tried again on the next start; until then their name has no link.
+        tracing::error!("Could not make the address of an author's page: {e}");
+    }
+}
+
+async fn try_give_addresses(pool: &SqlitePool) -> Result<(), sqlx::Error> {
+    let people: Vec<(i64, String)> =
+        sqlx::query_as("SELECT id, name FROM users WHERE slug IS NULL AND name != '' ORDER BY id")
+            .fetch_all(pool)
+            .await?;
+    for (id, name) in people {
+        let base = crate::content::text::slugify_or(&name, "author");
+        let mut slug = base.clone();
+        let mut counter = 2;
+        while sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM users WHERE slug = ?)")
+            .bind(&slug)
+            .fetch_one(pool)
+            .await?
+        {
+            slug = format!("{base}-{counter}");
+            counter += 1;
+        }
+        sqlx::query("UPDATE users SET slug = ? WHERE id = ?")
+            .bind(&slug)
+            .bind(id)
+            .execute(pool)
+            .await?;
+    }
+    Ok(())
+}
+
+/// The bio and photo someone wrote in their profile.
+pub async fn bio_and_photo(pool: &SqlitePool, id: i64) -> (String, String) {
+    or_log(
+        sqlx::query_as("SELECT bio, photo FROM users WHERE id = ?")
+            .bind(id)
+            .fetch_optional(pool)
+            .await,
+        "load bio and photo",
+    )
+    .unwrap_or_default()
+}
+
+/// People with a name and at least one public post: the ones with a page.
+/// A photo from Media is the 400-pixel copy, big enough for a page.
+fn listed_authors_query(condition: &str) -> String {
+    let public = crate::db::posts::LISTED_POST_FILTER;
+    format!(
+        "SELECT id, name, slug, bio,
+                COALESCE((SELECT '/uploads/' || thumb_filename FROM media
+                          WHERE '/uploads/' || media.filename = users.photo), photo) AS photo
+         FROM users
+         WHERE slug IS NOT NULL AND name != '' AND {condition}
+           AND id IN (SELECT author_id FROM posts WHERE {public})
+         ORDER BY name"
+    )
+}
+
+/// Everyone with a page, by name.
+pub async fn listed_authors(pool: &SqlitePool) -> Vec<Author> {
+    or_log(
+        sqlx::query_as(&listed_authors_query("1"))
+            .fetch_all(pool)
+            .await,
+        "list authors",
+    )
+}
+
+/// The person whose page is `/author/<slug>`.
+pub async fn find_listed_author(pool: &SqlitePool, slug: &str) -> Option<Author> {
+    or_log(
+        sqlx::query_as(&listed_authors_query("slug = ?"))
+            .bind(slug)
+            .fetch_optional(pool)
+            .await,
+        "find author",
+    )
 }
 
 // ---- Two-factor login ----

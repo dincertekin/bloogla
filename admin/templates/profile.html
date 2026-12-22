@@ -33,6 +33,20 @@
                 <span class="form-hint">{{ me.t("Used to sign in.") }}</span>
             </div>
         </div>
+        <div class="form-group">
+            <label for="bio">{{ me.t("A few words about you (optional)") }}</label>
+            <textarea id="bio" name="bio" class="form-control" rows="3" maxlength="500">{{ bio }}</textarea>
+            <span class="form-hint">{{ me.t("Shown with your photo on your own page, which lists your posts.") }}{% if let Some(path) = author_page %} <a href="{{ path }}" target="_blank">{{ me.t("View your page") }}</a>{% endif %}</span>
+        </div>
+        <div class="form-group">
+            <span class="form-label" id="photo-label">{{ me.t("Photo (optional)") }}</span>
+            <div class="image-field" role="group" aria-labelledby="photo-label" data-image-option>
+                <img src="{{ photo }}" alt="" class="thumb" data-image-preview {% if photo.is_empty() %}hidden{% endif %} />
+                <button type="button" class="btn btn-secondary btn-sm" data-image-choose>{{ me.t("Choose") }}</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-image-remove {% if photo.is_empty() %}hidden{% endif %}>{{ me.t("Remove") }}</button>
+                <input type="hidden" name="photo" value="{{ photo }}" />
+            </div>
+        </div>
         <div class="form-group" style="max-width: 320px">
             <label for="email_current_password">{{ me.t("Current password") }}</label>
             <input type="password" id="email_current_password" name="current_password" class="form-control"
@@ -130,4 +144,5 @@
 </div>
 
 <script src="/static/js/password.js"></script>
+<script src="/static/js/theme-options.js"></script>
 {% endblock %}

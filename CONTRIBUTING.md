@@ -42,6 +42,9 @@ cargo clippy --all-targets -- -D warnings
 cargo test   # uses the whole site like a browser, checks translations and themes
 ```
 
+If you changed the admin's JavaScript, also run the
+[browser tests](browser-tests/README.md).
+
 The visual editor is built from `admin/visual-editor/` with Node.js. You
 only need that to change the editor itself
 ([how](admin/visual-editor/README.md)).
@@ -62,6 +65,7 @@ src/services/        email, backups, images, videos, import, export, themes, upd
 src/content/         Markdown, shortcodes, SEO tags, dates
 src/i18n/            translations
 src/tests/           tests that use the site like a browser
+browser-tests/       a few tests in a real browser, for the admin's JavaScript
 ```
 
 ### Follow one click
@@ -113,7 +117,8 @@ Three Rust patterns you'll see everywhere:
 2. **Set `version`** in `Cargo.toml`: `1.0.x` for fixes, `1.x.0` for features.
 3. **Tag and push:** `git tag v1.3.0 && git push --tags`.
 
-GitHub Actions then builds the Linux and Windows programs, signs them,
+GitHub Actions then runs every test, on Linux and Windows, and stops if one
+fails. Then it builds the Linux and Windows programs, signs them,
 publishes the release (running sites see it in Settings → Updates) and the
 Docker image `ghcr.io/dincertekin/bloogla`.
 

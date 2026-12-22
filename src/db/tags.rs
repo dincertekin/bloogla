@@ -2,7 +2,7 @@
 
 use crate::app::models::Tag;
 
-use sqlx::SqlitePool;
+use sqlx::{SqliteConnection, SqlitePool};
 use std::collections::HashMap;
 
 /// URL slug for a tag name.
@@ -133,7 +133,11 @@ const MAX_NEW_TAGS: usize = 20;
 /// entry may hold several names separated by commas). Tags that don't exist
 /// yet are created; a name that matches an existing tag ("rust" and "Rust")
 /// reuses it.
-pub async fn with_new(pool: &SqlitePool, tag_ids: &[i64], new_names: &[String]) -> Vec<i64> {
+pub async fn with_new(
+    connection: &mut SqliteConnection,
+    tag_ids: &[i64],
+    new_names: &[String],
+) -> Result<Vec<i64>, sqlx::Error> {
     let mut ids = tag_ids.to_vec();
     let names = new_names
         .iter()
@@ -144,45 +148,43 @@ pub async fn with_new(pool: &SqlitePool, tag_ids: &[i64], new_names: &[String]) 
         .take(MAX_NEW_TAGS);
     for name in names {
         let slug = slugify(&name);
-        let _ = sqlx::query("INSERT OR IGNORE INTO tags (name, slug) VALUES (?, ?)")
+        sqlx::query("INSERT OR IGNORE INTO tags (name, slug) VALUES (?, ?)")
             .bind(&name)
             .bind(&slug)
-            .execute(pool)
-            .await;
-        let id: Option<i64> = crate::db::or_log(
-            sqlx::query_scalar("SELECT id FROM tags WHERE slug = ? OR name = ?")
-                .bind(&slug)
-                .bind(&name)
-                .fetch_optional(pool)
-                .await,
-            "find new tag",
-        );
+            .execute(&mut *connection)
+            .await?;
+        let id: Option<i64> = sqlx::query_scalar("SELECT id FROM tags WHERE slug = ? OR name = ?")
+            .bind(&slug)
+            .bind(&name)
+            .fetch_optional(&mut *connection)
+            .await?;
         if let Some(id) = id.filter(|id| !ids.contains(id)) {
             ids.push(id);
         }
     }
-    ids
+    Ok(ids)
 }
 
-/// Replace the tags of a post.
-pub async fn set_for_post(pool: &SqlitePool, post_id: i64, tag_ids: &[i64]) {
-    let result = async {
-        let mut tx = pool.begin().await?;
-        sqlx::query("DELETE FROM post_tags WHERE post_id = ?")
-            .bind(post_id)
-            .execute(&mut *tx)
-            .await?;
-        for tag_id in tag_ids {
-            sqlx::query("INSERT OR IGNORE INTO post_tags (post_id, tag_id) VALUES (?, ?)")
-                .bind(post_id)
-                .bind(tag_id)
-                .execute(&mut *tx)
-                .await?;
-        }
-        tx.commit().await
+/// Replace the tags of a post. Ids of tags that don't exist (deleted while
+/// the editor was open) are left out.
+pub async fn set_for_post(
+    connection: &mut SqliteConnection,
+    post_id: i64,
+    tag_ids: &[i64],
+) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM post_tags WHERE post_id = ?")
+        .bind(post_id)
+        .execute(&mut *connection)
+        .await?;
+    for tag_id in tag_ids {
+        sqlx::query(
+            "INSERT OR IGNORE INTO post_tags (post_id, tag_id)
+             SELECT ?, id FROM tags WHERE id = ?",
+        )
+        .bind(post_id)
+        .bind(tag_id)
+        .execute(&mut *connection)
+        .await?;
     }
-    .await;
-    if let Err(e) = result {
-        tracing::error!("Failed to save tags of post {post_id}: {e}");
-    }
+    Ok(())
 }

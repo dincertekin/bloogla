@@ -1,5 +1,6 @@
 //! Categories: listing, adding and removing the site's sections.
 
+use super::alert;
 use crate::app::models::{Category, CurrentUser};
 use crate::app::state::AppState;
 use crate::db::{categories, settings};
@@ -38,10 +39,22 @@ pub struct CategoryItemTemplate {
 #[derive(Deserialize)]
 pub struct CategoryForm {
     name: String,
+    #[serde(default)]
+    description: String,
+}
+
+#[derive(Deserialize)]
+pub struct DescriptionForm {
+    #[serde(default)]
+    description: String,
 }
 
 /// Longest category name accepted.
 const MAX_NAME_CHARS: usize = 50;
+/// Longest description accepted (search results show about half of it).
+const MAX_DESCRIPTION_CHARS: usize = 300;
+const DESCRIPTION_TOO_LONG: &str =
+    "This description is too long. It can have up to 300 characters.";
 
 /// GET /admin/categories -> Show the categories.
 pub async fn page(
@@ -80,6 +93,11 @@ fn form_error(lang: Lang, message: &str) -> Response {
         .into_response()
 }
 
+/// A description as one paragraph, without line breaks or extra spaces.
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// POST /admin/categories/new -> Add a category.
 pub async fn create(
     State(state): State<AppState>,
@@ -97,8 +115,13 @@ pub async fn create(
         );
     }
 
+    let description = one_line(&form.description);
+    if description.chars().count() > MAX_DESCRIPTION_CHARS {
+        return form_error(me.lang, DESCRIPTION_TOO_LONG);
+    }
+
     let slug = categories::slugify(&name);
-    let id = match categories::create(&state.pool, &name, &slug).await {
+    let id = match categories::create(&state.pool, &name, &slug, &description).await {
         Ok(Some(id)) => id,
         Ok(None) => return form_error(me.lang, "A category with this name already exists."),
         Err(e) => {
@@ -110,11 +133,41 @@ pub async fn create(
     CategoryItemTemplate {
         me,
         row: CategoryRow {
-            category: Category { id, name, slug },
+            category: Category {
+                id,
+                name,
+                slug,
+                description,
+            },
             post_count: 0,
         },
     }
     .into_response()
+}
+
+/// POST /admin/categories/:id -> Save what the category is about.
+pub async fn update(
+    State(state): State<AppState>,
+    Extension(me): Extension<CurrentUser>,
+    Path(id): Path<i64>,
+    Form(form): Form<DescriptionForm>,
+) -> Response {
+    let description = one_line(&form.description);
+    if description.chars().count() > MAX_DESCRIPTION_CHARS {
+        return alert(me.lang, "error", DESCRIPTION_TOO_LONG);
+    }
+    match categories::set_description(&state.pool, id, &description).await {
+        Ok(true) => alert(me.lang, "success", "Saved."),
+        Ok(false) => StatusCode::NOT_FOUND.into_response(),
+        Err(e) => {
+            tracing::error!("Failed to save a category's description: {e}");
+            alert(
+                me.lang,
+                "error",
+                "Couldn't save your changes. Please try again.",
+            )
+        }
+    }
 }
 
 /// DELETE /admin/categories/:id -> Remove a category.

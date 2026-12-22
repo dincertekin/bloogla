@@ -8,7 +8,7 @@
         <div class="mono">
             <time class="dt-published" datetime="{{ post.published_at }}">{{ post.created_at }}</time>
             &middot; {{ t.n_min_read | replace(from="{n}", to=post.reading_time ~ "") }}
-            {% if post.author_name %}&middot; <span class="p-author">{{ post.author_name }}</span>{% endif %}
+            {% if post.author_name %}&middot; {% if post.author_url %}<a class="p-author" href="{{ post.author_url }}">{{ post.author_name }}</a>{% else %}<span class="p-author">{{ post.author_name }}</span>{% endif %}{% endif %}
         </div>
         <h1 class="entry-heading p-name"><a class="u-url" href="{{ base_url }}{{ post.url }}">{{ post.title }}</a></h1>
     </header>

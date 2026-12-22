@@ -11,7 +11,7 @@ use crate::content::text::{
 };
 use crate::db::posts::{self, LISTED_POST_FILTER, PUBLIC_POST_FILTER};
 use crate::db::settings::{self, CommentMode, Settings};
-use crate::db::{categories, tags};
+use crate::db::{categories, tags, users};
 use crate::server::routes::post_path;
 use crate::services::themes;
 
@@ -338,11 +338,14 @@ pub async fn archive(
         is_page: true,
         author_id: None,
         author_name: None,
+        author_slug: None,
+        version: 0,
         trashed_at: None,
         reading_time: 0,
         tags: Vec::new(),
         categories: Vec::new(),
         url: "/archive".to_string(),
+        author_url: None,
     };
 
     let mut context = base_context(&state, &site).await;
@@ -451,17 +454,16 @@ pub async fn category(
 
     let mut context = base_context(&state, &site).await;
     let address = with_page(&base_path, query.page.unwrap_or(1));
-    let mut head = listing_head(
-        &state,
-        &site,
-        &category.name,
-        &site.language.tv2(
+    let description = if category.description.is_empty() {
+        site.language.tv2(
             "Posts in {category} on {site}.",
             &category.name,
             &site.blog_name,
-        ),
-        &address,
-    );
+        )
+    } else {
+        category.description.clone()
+    };
+    let mut head = listing_head(&state, &site, &category.name, &description, &address);
     head.push_str(&format!(
         "<link rel=\"alternate\" type=\"application/rss+xml\" title=\"{}\" href=\"{}{}\">\n",
         escape_html(&format!("{} · {}", category.name, site.blog_name)),
@@ -470,12 +472,66 @@ pub async fn category(
     ));
     context.insert("seo_head", &head);
     context.insert("category_name", &category.name);
+    context.insert("category_description", &category.description);
     // Themes made before categories draw this page with their tag page.
     context.insert("tag_name", &category.name);
     context.insert("posts", &posts);
     context.insert("pagination", &pagination);
 
     let templates = ["templates/category.html", "templates/tag.html"];
+    themes::render(&state, &templates, context, StatusCode::OK).await
+}
+
+/// Address of a writer's page, percent-encoded like a tag's.
+pub fn author_path(slug: &str) -> String {
+    format!("/author/{}", url_encode(slug))
+}
+
+/// GET /author/:slug -> Someone's posts, with their photo and a few words
+/// about them (from their profile).
+pub async fn author(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+    Query(query): Query<ListingQuery>,
+) -> Response {
+    let Some(author) = users::find_listed_author(&state.pool, &slug).await else {
+        return not_found(&state).await;
+    };
+
+    let site = settings::load(&state.pool).await;
+    let base_path = author_path(&author.slug);
+    let Some((posts, pagination)) = fetch_listing(
+        &state,
+        &site,
+        LISTED_POST_FILTER,
+        "AND author_id = ?",
+        &[&author.id.to_string()],
+        query.page,
+        |p| with_page(&base_path, p),
+    )
+    .await
+    else {
+        return not_found(&state).await;
+    };
+
+    let description = if author.bio.is_empty() {
+        site.language
+            .tv2("Posts by {name} on {site}.", &author.name, &site.blog_name)
+    } else {
+        author.bio.clone()
+    };
+    let address = with_page(&base_path, query.page.unwrap_or(1));
+    let head = listing_head(&state, &site, &author.name, &description, &address);
+
+    let mut context = base_context(&state, &site).await;
+    context.insert("seo_head", &head);
+    context.insert("author", &author);
+    // Themes made before author pages draw this page with their tag page.
+    context.insert("tag_name", &author.name);
+    context.insert("posts", &posts);
+    context.insert("pagination", &pagination);
+
+    let templates = ["templates/author.html", "templates/tag.html"];
     themes::render(&state, &templates, context, StatusCode::OK).await
 }
 
@@ -517,8 +573,8 @@ pub async fn search(State(state): State<AppState>, Query(query): Query<SearchQue
 /// Any other address: the theme's "not found" page.
 ///
 /// Old WordPress addresses end with the post's name (`/2024/05/lemon-cake/`,
-/// `/lemon-cake/`) or a category's (`/category/desserts/`). After an import
-/// they lead to the post, category or tag here instead of "not found", which keeps
+/// `/lemon-cake/`), a category's (`/category/desserts/`) or a writer's. After an import
+/// they lead to the same page here instead of "not found", which keeps
 /// visitors and search rankings.
 pub async fn fallback(State(state): State<AppState>, method: Method, uri: Uri) -> Response {
     if method == Method::GET {
@@ -530,6 +586,11 @@ pub async fn fallback(State(state): State<AppState>, method: Method, uri: Uri) -
                 if let Some(category) = categories::find_listed_by_slug(&state.pool, &last).await {
                     let address = format!("/category/{}", url_encode(&category.slug));
                     return Redirect::permanent(&address).into_response();
+                }
+            }
+            if kind == Some("author") {
+                if let Some(author) = users::find_listed_author(&state.pool, &last).await {
+                    return Redirect::permanent(&author_path(&author.slug)).into_response();
                 }
             }
             if matches!(kind, Some("category" | "tag")) {
@@ -590,6 +651,7 @@ async fn render_post(
         post_path(&post.slug, post.is_page)
     };
     post.url = path.clone();
+    post.author_url = post.author_slug.as_deref().map(author_path);
     let canonical_url = format!("{}{path}", state.config.base_url);
     let tag_names: Vec<&str> = post.tags.iter().map(|t| t.name.as_str()).collect();
     // A private draft link is a secret: the owner's code (analytics) would
@@ -609,6 +671,7 @@ async fn render_post(
                     published_at: &post.published_at,
                     tags: tag_names,
                     author: post.author_name.as_deref(),
+                    author_url: post.author_url.as_deref(),
                 }
             },
             noindex: preview,
@@ -746,6 +809,7 @@ async fn fetch_listing(
 async fn as_cards(state: &AppState, site: &Settings, posts: &mut [Post]) {
     for post in posts.iter_mut() {
         post.url = post_path(&post.slug, post.is_page);
+        post.author_url = post.author_slug.as_deref().map(author_path);
         post.reading_time = reading_time(&post.content);
         post.created_at = display_date(site.language, site.timezone, &post.published_at);
         // Themes print the excerpt with `| safe`, so it must be escaped here.

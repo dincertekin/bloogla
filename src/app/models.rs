@@ -26,6 +26,13 @@ pub struct Post {
     pub author_id: Option<i64>,
     /// Display name of the author, when they've set one.
     pub author_name: Option<String>,
+    /// The author's name in their page's address (themes get `author_url`).
+    #[serde(skip)]
+    pub author_slug: Option<String>,
+    /// How many times it was saved, to notice when someone else saved it
+    /// while it was open in the editor. Not given to themes.
+    #[serde(skip)]
+    pub version: i64,
     /// When it was moved to the trash (`None` when it isn't there). Not
     /// given to themes: they never see trashed posts.
     #[serde(skip)]
@@ -39,6 +46,9 @@ pub struct Post {
     /// Public address (`/post/slug`, or `/slug` for a page), filled in for themes.
     #[sqlx(skip)]
     pub url: String,
+    /// The author's page (`/author/name`), filled in for themes.
+    #[sqlx(skip)]
+    pub author_url: Option<String>,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow, Serialize)]
@@ -54,6 +64,21 @@ pub struct Category {
     pub id: i64,
     pub name: String,
     pub slug: String,
+    /// What it's about, in a sentence or two ("" when nobody wrote one).
+    pub description: String,
+}
+
+/// Someone who writes, as their page (`/author/name`) shows them.
+#[derive(Debug, Clone, sqlx::FromRow, Serialize)]
+pub struct Author {
+    #[serde(skip)]
+    pub id: i64,
+    pub name: String,
+    #[serde(skip)]
+    pub slug: String,
+    /// A few words about them, and their photo ("" when not set).
+    pub bio: String,
+    pub photo: String,
 }
 
 /// What a signed-in person may do.
@@ -304,6 +329,8 @@ pub struct PostForm {
     pub new_tags: Vec<String>,
     #[serde(default)]
     pub category_ids: Vec<i64>,
+    /// The post's `version` when the editor was opened.
+    pub version: Option<i64>,
     /// "Email this post to subscribers", ticked. Only read when
     /// `email_choice` says the editor showed the box.
     pub email_subscribers: Option<String>,
@@ -347,11 +374,14 @@ impl PostForm {
             is_page,
             author_id,
             author_name: None,
+            author_slug: None,
+            version: self.version.unwrap_or(0),
             trashed_at: None,
             reading_time: 0,
             tags: Vec::new(),
             categories: Vec::new(),
             url: String::new(),
+            author_url: None,
         }
     }
 }

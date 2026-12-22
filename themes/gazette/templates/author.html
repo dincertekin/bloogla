@@ -1,0 +1,20 @@
+{% extends "templates/layout.html" %}
+
+{% block title %}{{ author.name }} - {{ blog_name }}{% endblock %}
+
+{% block content %}
+{# Everything one person wrote. #}
+<header class="author-intro">
+    {% if author.photo %}<img class="author-photo" src="{{ author.photo }}" alt="" width="80" height="80">{% endif %}
+    <div>
+        <h1 class="section-name">{{ author.name }}</h1>
+        {% if author.bio %}<p class="intro-text">{{ author.bio }}</p>{% endif %}
+    </div>
+</header>
+
+{% for post in posts %}
+{% include "templates/river_item.html" %}
+{% endfor %}
+
+{% include "templates/pagination.html" %}
+{% endblock %}

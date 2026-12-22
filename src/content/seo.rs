@@ -19,6 +19,8 @@ pub enum SeoKind<'a> {
         tags: Vec<&'a str>,
         /// The writer, when it differs from the site's publisher.
         author: Option<&'a str>,
+        /// Address of the writer's page on this site.
+        author_url: Option<&'a str>,
     },
 }
 
@@ -168,6 +170,7 @@ pub fn render_head(meta: &SeoMeta, site: &SiteInfo) -> String {
             published_at,
             ref tags,
             author,
+            author_url,
         } => json!({
             "@context": "https://schema.org",
             "@type": if site.news { "NewsArticle" } else { "BlogPosting" },
@@ -178,7 +181,11 @@ pub fn render_head(meta: &SeoMeta, site: &SiteInfo) -> String {
             "datePublished": to_iso8601(published_at),
             "image": image_json,
             "keywords": tags.join(", "),
-            "author": author.map_or(publisher.clone(), |name| json!({ "@type": "Person", "name": name })),
+            "author": author.map_or(publisher.clone(), |name| without_empty_fields(json!({
+                "@type": "Person",
+                "name": name,
+                "url": author_url.map(|url| absolute_url(url, site.base_url)),
+            }))),
             "publisher": publisher,
         }),
     };

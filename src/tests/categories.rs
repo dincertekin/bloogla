@@ -165,3 +165,36 @@ async fn old_category_addresses_still_lead_to_their_tag() {
         StatusCode::NOT_FOUND
     );
 }
+
+#[tokio::test]
+async fn a_category_says_what_its_about() {
+    let mut site = TestSite::with_owner().await;
+    let news = add_category(&mut site, "News").await;
+    write_in(&mut site, "First story", "published", &news).await;
+
+    let address = format!("/admin/categories/{news}");
+    let saved = site
+        .post(
+            &address,
+            &[("description", "What happened <today>\nand why.")],
+        )
+        .await;
+    assert!(saved.body.contains("alert-success"), "{}", saved.body);
+    let long = site
+        .post(&address, &[("description", &"a".repeat(301))])
+        .await;
+    assert!(long.body.contains("up to 300 characters"), "{}", long.body);
+
+    site.new_visitor();
+    let page = site.get("/category/news").await.body;
+    let shown = "What happened &lt;today&gt; and why.";
+    assert!(
+        page.contains(&format!(r#"<p class="intro-text">{shown}</p>"#)),
+        "{page}"
+    );
+    assert!(page.contains(&format!(r#"<meta name="description" content="{shown}">"#)));
+
+    // Signed-out visitors can't change it.
+    let refused = site.post(&address, &[("description", "Mine")]).await;
+    assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
+}

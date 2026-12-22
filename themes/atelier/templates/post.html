@@ -15,6 +15,11 @@
             {% if post.categories %}<a class="p-category" href="/category/{{ post.categories[0].slug }}">{{ post.categories[0].name }}</a> &middot; {% elif post.tags %}<a class="p-category" href="/tag/{{ post.tags[0].slug }}">{{ post.tags[0].name }}</a> &middot; {% endif %}
             <time class="dt-published" datetime="{{ post.published_at }}">{{ post.created_at }}</time>
             &middot; {{ t.n_min_read | replace(from="{n}", to=post.reading_time ~ "") }}
+            {% if post.author_name %}
+            {% set author_escaped = post.author_name | escape %}
+            {% if post.author_url %}{% set author_html = '<a class="p-author h-card" href="' ~ post.author_url ~ '">' ~ author_escaped ~ '</a>' %}{% else %}{% set author_html = '<span class="p-author h-card">' ~ author_escaped ~ '</span>' %}{% endif %}
+            &middot; {{ t.by_name | replace(from="{name}", to=author_html) | safe }}
+            {% endif %}
         </span>
         <h1 class="single-title p-name"><a class="u-url" href="{{ base_url }}{{ post.url }}">{{ post.title }}</a></h1>
     </header>

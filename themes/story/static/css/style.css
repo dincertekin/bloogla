@@ -873,6 +873,52 @@ a {
     }
 }
 
+/* The author's name leads to their page: underlined, so it looks like a link. */
+.p-author a {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+}
+
+.feed-author a:hover {
+    text-decoration: underline;
+}
+
+/* What a category is about, and a writer's page: photo, name, a few words. */
+.intro-text {
+    max-width: 38rem;
+    margin: 0.5rem 0 0;
+    color: var(--text-muted);
+}
+
+.topic-header .intro-text {
+    margin-inline: auto;
+}
+
+.author-intro {
+    display: flex;
+    align-items: center;
+    gap: 1.25rem;
+    margin: 2.5rem 0 2rem;
+}
+
+.author-intro h1,
+.author-intro .intro-text {
+    margin-block: 0;
+}
+
+.author-intro .intro-text {
+    margin-top: 0.35rem;
+}
+
+.author-photo {
+    flex-shrink: 0;
+    width: 80px;
+    height: 80px;
+    border-radius: 999px;
+    object-fit: cover;
+}
+
 .empty-state {
     color: var(--text-muted);
     padding: 2rem 0;

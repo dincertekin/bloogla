@@ -230,6 +230,14 @@ pub fn to_iso8601(raw_date: &str) -> String {
     format!("{}Z", raw_date.replacen(' ', "T", 1))
 }
 
+/// Whether `value` can be used as a picture's address: one on this site
+/// (from Media) or an `https://` one, without characters that could end the
+/// attribute or style it's put in.
+pub fn is_image_address(value: &str) -> bool {
+    !value.contains(['"', '\'', '<', '>', '(', ')', ' ', '\\'])
+        && (value.starts_with('/') || value.starts_with("https://"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

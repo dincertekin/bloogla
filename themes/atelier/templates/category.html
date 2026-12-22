@@ -4,6 +4,7 @@
 
 {% block content %}
 <h1 class="page-title">{{ category_name }}</h1>
+{% if category_description %}<p class="intro-text">{{ category_description }}</p>{% endif %}
 
 <div class="cards">
     {% for post in posts %}

@@ -3,7 +3,7 @@
 {% block title %}{{ t.category_category | replace(from="{category}", to=category_name) }} - {{ blog_name }}{% endblock %}
 
 {% block band %}
-<section class="band"><div class="container"><h1>{{ category_name }}</h1></div></section>
+<section class="band"><div class="container"><h1>{{ category_name }}</h1>{% if category_description %}<p>{{ category_description }}</p>{% endif %}</div></section>
 {% endblock %}
 
 {% block content %}

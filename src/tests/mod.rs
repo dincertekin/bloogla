@@ -6,6 +6,7 @@
 //! affect each other. To add a test, copy one from a file next to this one.
 //!
 //! - `accessibility`: keyboard and screen reader basics
+//! - `authors`: each writer's page
 //! - `badges`: numbers next to menu items, the new-version notice
 //! - `demo`: the demo content `cargo run` adds
 //! - `dashboard`: moving and hiding the Dashboard's boxes
@@ -20,10 +21,12 @@
 //! - `site_health`: the Dashboard's Site health card
 //! - `subscriptions`: readers getting new posts by email
 //! - `themes`: every bundled theme draws every page
+//! - `upgrades`: databases from other versions
 //! - `videos`: short videos in Media
 
 mod accessibility;
 mod account_changes;
+mod authors;
 mod badges;
 mod categories;
 mod contact;
@@ -45,6 +48,7 @@ mod site_health;
 mod subscriptions;
 mod themes;
 mod trash;
+mod upgrades;
 mod videos;
 
 use crate::app::config::Config;

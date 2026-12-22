@@ -52,9 +52,13 @@
     action="{% if post.id == 0 %}{{ admin_path }}{% else %}{{ admin_path }}/{{ post.id }}/edit{% endif %}">
     <div class="editor-layout">
         <div class="editor-main">
-            <input type="text" name="title" class="editor-title" value="{{ post.title }}"
+            <!-- Which save this text started from, so the server notices when
+                 someone else saved it in the meantime. -->
+            <input type="hidden" name="version" value="{{ post.version }}" />
+            <!-- One line that wraps when the title is long (see editor.js). -->
+            <textarea name="title" class="editor-title" rows="1"
                 placeholder="{% if post.is_page %}{{ me.t("Page title") }}{% else %}{{ me.t("Post title") }}{% endif %}" aria-label="{{ me.t("Title") }}"
-                autocomplete="off" {% if post.id == 0 %}autofocus{% endif %} />
+                autocomplete="off" {% if post.id == 0 %}autofocus{% endif %}>{{ post.title }}</textarea>
 
             <!-- The page's web address. Shown as text with an Edit button (see
                  editor.js); without JavaScript the field is always shown. -->

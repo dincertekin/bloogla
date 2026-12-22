@@ -102,6 +102,7 @@ async fn every_bundled_theme_shows_every_page() {
             "/post/post-number-3",
             "/tag/travel",
             "/category/news",
+            "/author/owner",
             "/search?q=post",
             "/about",
             "/archive",
@@ -131,6 +132,13 @@ async fn every_bundled_theme_shows_every_page() {
         let on_post = links(site.get("/post/post-number-3").await.body);
         let on_page = links(site.get("/about").await.body);
         assert!(on_post > on_page, "{theme}: the post links to its category");
+        // And to its author's page.
+        let post = site.get("/post/post-number-3").await.body;
+        assert!(
+            post.contains(r#"href="/author/owner""#)
+                || post.contains(r#"href="&#x2F;author&#x2F;owner""#),
+            "{theme}: the post links to its author"
+        );
         if theme == "gazette" {
             let older = site.get("/?page=2").await.body;
             assert!(

@@ -879,6 +879,17 @@ pub const LANGUAGE: Language = Language {
         ("Pictures are cropped to this shape; the post shows them whole.", "Les images sont recadrées à cette forme ; l'article les montre en entier."),
         ("Group posts by year", "Regrouper les articles par année"),
         ("Off: one list, newest first, each with its date.", "Désactivé : une seule liste, les plus récents en premier, chacun avec sa date."),
+        ("This was saved somewhere else after you opened it, so your changes aren't saved yet. Open it in a new tab to see the other version. If you save again, yours replaces it and the other one stays in Earlier versions.", "Ce contenu a été enregistré ailleurs après que vous l'avez ouvert ; vos modifications ne sont donc pas encore enregistrées. Ouvrez-le dans un nouvel onglet pour voir l'autre version. Si vous enregistrez à nouveau, la vôtre la remplace et l'autre reste dans « Versions précédentes »."),
+        ("This description is too long. It can have up to 300 characters.", "Cette description est trop longue. Elle peut compter jusqu'à 300 caractères."),
+        ("The text about you is too long. It can have up to 500 characters.", "Le texte à votre sujet est trop long. Il peut compter jusqu'à 500 caractères."),
+        ("Posts by {name} on {site}.", "Les articles de {name} sur {site}."),
+        ("Description (optional)", "Description (facultatif)"),
+        ("Shown at the top of the category's page and in search results.", "Affichée en haut de la page de la catégorie et dans les résultats de recherche."),
+        ("Description of {name}", "Description de {name}"),
+        ("A few words about you (optional)", "Quelques mots sur vous (facultatif)"),
+        ("Shown with your photo on your own page, which lists your posts.", "Affichés avec votre photo sur votre propre page, qui liste vos articles."),
+        ("Photo (optional)", "Photo (facultatif)"),
+        ("View your page", "Voir votre page"),
     ],
 };
 

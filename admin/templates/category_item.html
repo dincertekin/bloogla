@@ -5,6 +5,15 @@
             <span>/category/{{ row.category.slug }}</span>
             <span>{{ me.count(row.post_count, "{n} post", "{n} posts") }}</span>
         </div>
+        <details class="row-details">
+            <summary>{{ me.t("Description") }}</summary>
+            <form hx-post="/admin/categories/{{ row.category.id }}" hx-target="find .form-status" hx-swap="innerHTML">
+                <textarea name="description" class="form-control" rows="2" maxlength="300"
+                    aria-label="{{ me.tv("Description of {name}", row.category.name) }}">{{ row.category.description }}</textarea>
+                <div class="form-status"></div>
+                <button type="submit" class="btn btn-secondary btn-sm">{{ me.t("Save") }}</button>
+            </form>
+        </details>
     </div>
     <div class="row-actions">
         {% if row.post_count > 0 %}

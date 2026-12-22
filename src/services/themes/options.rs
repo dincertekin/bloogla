@@ -87,11 +87,7 @@ impl ThemeOption {
             OptionKind::Select if self.choices.iter().any(|c| c == value) => Ok(value.to_string()),
             OptionKind::Select => Err("Pick one of the choices."),
             OptionKind::Image => {
-                let safe = !value.contains(['"', '\'', '<', '>', '(', ')', ' ', '\\'])
-                    && (value.is_empty()
-                        || value.starts_with('/')
-                        || value.starts_with("https://"));
-                if safe {
+                if value.is_empty() || crate::content::text::is_image_address(value) {
                     Ok(value.to_string())
                 } else {
                     Err("Choose an image from the media library or use an https:// address.")

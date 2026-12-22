@@ -17,6 +17,11 @@
             <input type="text" id="name" name="name" class="form-control" placeholder="{{ me.t("e.g. News") }}" required
                 maxlength="50" autocomplete="off" />
         </div>
+        <div class="form-group" style="margin-bottom: 0.75rem">
+            <label for="description">{{ me.t("Description (optional)") }}</label>
+            <textarea id="description" name="description" class="form-control" rows="2" maxlength="300"></textarea>
+            <span class="form-hint">{{ me.t("Shown at the top of the category's page and in search results.") }}</span>
+        </div>
         <button type="submit" class="btn btn-primary">{{ me.t("Add category") }}</button>
     </form>
 </section>

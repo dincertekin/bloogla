@@ -6,6 +6,7 @@
 <header class="topic-header">
     <p class="topic-label">{{ t.categories }}</p>
     <h1 class="topic-title">{{ category_name }}</h1>
+    {% if category_description %}<p class="intro-text">{{ category_description }}</p>{% endif %}
 </header>
 
 <div class="feed-layout{% if theme_options.show_sidebar %}{% else %} no-sidebar{% endif %}">

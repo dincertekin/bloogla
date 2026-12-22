@@ -11,6 +11,9 @@ pub const BACKUP_DIR: &str = "data/backups";
 /// Automatic backups kept on disk; older ones are deleted.
 const KEEP_AUTOMATIC: usize = 7;
 const AUTOMATIC_PREFIX: &str = "auto-";
+/// Copies from before an update changed the database; older ones are deleted.
+const KEEP_BEFORE_UPDATE: usize = 3;
+const BEFORE_UPDATE_PREFIX: &str = "before-update-";
 
 /// Write a consistent copy of the live database to `target`.
 pub async fn backup_to(pool: &SqlitePool, target: &Path) -> Result<(), String> {
@@ -66,7 +69,7 @@ pub async fn run_daily_backup(pool: &SqlitePool) {
     match backup_to(pool, &timestamped_path(AUTOMATIC_PREFIX)).await {
         Ok(()) => {
             console::activity_t(Kind::Done, "Daily backup saved.");
-            prune_automatic_backups();
+            prune(&automatic_backups(), KEEP_AUTOMATIC);
         }
         Err(e) => tracing::error!("Automatic backup failed: {e}"),
     }
@@ -74,22 +77,46 @@ pub async fn run_daily_backup(pool: &SqlitePool) {
 
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
-/// Paths of automatic backups, oldest first (timestamped names sort chronologically).
+/// Save a copy of the database before an update changes it, in `backups/`
+/// inside `data` (the folder the database is in), so the update can be undone.
+pub async fn save_before_update(pool: &SqlitePool, data: &Path) -> Result<(), String> {
+    let folder = data.join("backups");
+    let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S");
+    let copy = folder.join(format!("{BEFORE_UPDATE_PREFIX}{stamp}.db"));
+    backup_to(pool, &copy).await?;
+    prune(
+        &backups_named(&folder, BEFORE_UPDATE_PREFIX),
+        KEEP_BEFORE_UPDATE,
+    );
+    Ok(())
+}
+
+/// The newest copy made by [`save_before_update`].
+pub fn newest_before_update(data: &Path) -> Option<PathBuf> {
+    backups_named(&data.join("backups"), BEFORE_UPDATE_PREFIX).pop()
+}
+
 fn automatic_backups() -> Vec<PathBuf> {
-    let Ok(entries) = std::fs::read_dir(BACKUP_DIR) else {
+    backups_named(Path::new(BACKUP_DIR), AUTOMATIC_PREFIX)
+}
+
+/// Backups in `folder` whose name starts with `prefix`, oldest first
+/// (timestamped names sort chronologically).
+fn backups_named(folder: &Path, prefix: &str) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(folder) else {
         return Vec::new();
     };
-    let mut automatic: Vec<PathBuf> = entries
+    let mut backups: Vec<PathBuf> = entries
         .flatten()
         .map(|e| e.path())
         .filter(|p| {
             p.file_name()
                 .and_then(|n| n.to_str())
-                .is_some_and(|n| n.starts_with(AUTOMATIC_PREFIX) && n.ends_with(".db"))
+                .is_some_and(|n| n.starts_with(prefix) && n.ends_with(".db"))
         })
         .collect();
-    automatic.sort();
-    automatic
+    backups.sort();
+    backups
 }
 
 fn newest_automatic_backup_age() -> Option<Duration> {
@@ -102,10 +129,10 @@ pub fn last_automatic_backup() -> Option<std::time::SystemTime> {
     std::fs::metadata(newest).ok()?.modified().ok()
 }
 
-fn prune_automatic_backups() {
-    let automatic = automatic_backups();
-    let excess = automatic.len().saturating_sub(KEEP_AUTOMATIC);
-    for old in &automatic[..excess] {
+/// Delete the oldest of `backups` (sorted oldest first), keeping `keep`.
+fn prune(backups: &[PathBuf], keep: usize) {
+    let excess = backups.len().saturating_sub(keep);
+    for old in &backups[..excess] {
         if let Err(e) = std::fs::remove_file(old) {
             tracing::error!("Could not delete old backup {}: {e}", old.display());
         }

@@ -238,11 +238,14 @@ async fn message_page_html(
         is_page: true,
         author_id: None,
         author_name: None,
+        author_slug: None,
+        version: 0,
         trashed_at: None,
         reading_time: 0,
         tags: Vec::new(),
         categories: Vec::new(),
         url: String::new(),
+        author_url: None,
     };
     let mut context = base_context(state, &site).await;
     // Personal links: search engines and the owner's code stay away.

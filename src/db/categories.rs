@@ -3,7 +3,7 @@
 
 use crate::app::models::Category;
 
-use sqlx::SqlitePool;
+use sqlx::{SqliteConnection, SqlitePool};
 use std::collections::HashMap;
 
 /// URL slug for a category name.
@@ -14,9 +14,11 @@ pub fn slugify(name: &str) -> String {
 /// Every category, by name (for the editor's list).
 pub async fn all(pool: &SqlitePool) -> Vec<Category> {
     crate::db::or_log(
-        sqlx::query_as::<_, Category>("SELECT id, name, slug FROM categories ORDER BY name ASC")
-            .fetch_all(pool)
-            .await,
+        sqlx::query_as::<_, Category>(
+            "SELECT id, name, slug, description FROM categories ORDER BY name ASC",
+        )
+        .fetch_all(pool)
+        .await,
         "list categories",
     )
 }
@@ -27,7 +29,7 @@ pub async fn listed(pool: &SqlitePool) -> Vec<Category> {
     let filter = crate::db::posts::LISTED_POST_FILTER;
     crate::db::or_log(
         sqlx::query_as::<_, Category>(&format!(
-            "SELECT id, name, slug FROM categories
+            "SELECT id, name, slug, description FROM categories
              WHERE id IN (SELECT pc.category_id FROM post_categories pc
                           JOIN posts ON posts.id = pc.post_id
                           WHERE {filter})
@@ -44,7 +46,7 @@ pub async fn find_listed_by_slug(pool: &SqlitePool, slug: &str) -> Option<Catego
     let filter = crate::db::posts::LISTED_POST_FILTER;
     crate::db::or_log(
         sqlx::query_as::<_, Category>(&format!(
-            "SELECT id, name, slug FROM categories
+            "SELECT id, name, slug, description FROM categories
              WHERE slug = ? AND EXISTS (SELECT 1 FROM post_categories pc
                                         JOIN posts ON posts.id = pc.post_id
                                         WHERE pc.category_id = categories.id AND {filter})"
@@ -64,30 +66,33 @@ pub async fn for_posts(pool: &SqlitePool, post_ids: &[i64]) -> HashMap<i64, Vec<
 
     let placeholders = vec!["?"; post_ids.len()].join(",");
     let sql = format!(
-        "SELECT pc.post_id, c.id, c.name, c.slug FROM post_categories pc
+        "SELECT pc.post_id, c.id, c.name, c.slug, c.description FROM post_categories pc
          INNER JOIN categories c ON c.id = pc.category_id
          WHERE pc.post_id IN ({placeholders})
          ORDER BY c.name ASC"
     );
-    let mut query = sqlx::query_as::<_, (i64, i64, String, String)>(&sql);
+    let mut query = sqlx::query_as::<_, (i64, i64, String, String, String)>(&sql);
     for id in post_ids {
         query = query.bind(id);
     }
 
     let mut map: HashMap<i64, Vec<Category>> = HashMap::new();
-    for (post_id, id, name, slug) in query.fetch_all(pool).await.unwrap_or_default() {
-        map.entry(post_id)
-            .or_default()
-            .push(Category { id, name, slug });
+    for (post_id, id, name, slug, description) in query.fetch_all(pool).await.unwrap_or_default() {
+        map.entry(post_id).or_default().push(Category {
+            id,
+            name,
+            slug,
+            description,
+        });
     }
     map
 }
 
 /// Every category with how many posts are in it, by name (Admin → Categories).
 pub async fn with_post_counts(pool: &SqlitePool) -> Vec<(Category, i64)> {
-    let rows: Vec<(i64, String, String, i64)> = crate::db::or_log(
+    let rows: Vec<(i64, String, String, String, i64)> = crate::db::or_log(
         sqlx::query_as(
-            "SELECT c.id, c.name, c.slug, COUNT(pc.post_id)
+            "SELECT c.id, c.name, c.slug, c.description, COUNT(pc.post_id)
              FROM categories c LEFT JOIN post_categories pc ON pc.category_id = c.id
              GROUP BY c.id ORDER BY c.name ASC",
         )
@@ -96,19 +101,48 @@ pub async fn with_post_counts(pool: &SqlitePool) -> Vec<(Category, i64)> {
         "list categories",
     );
     rows.into_iter()
-        .map(|(id, name, slug, post_count)| (Category { id, name, slug }, post_count))
+        .map(|(id, name, slug, description, post_count)| {
+            let category = Category {
+                id,
+                name,
+                slug,
+                description,
+            };
+            (category, post_count)
+        })
         .collect()
 }
 
 /// Add a category and return its id, or `None` when one with this name or
 /// address already exists.
-pub async fn create(pool: &SqlitePool, name: &str, slug: &str) -> Result<Option<i64>, sqlx::Error> {
-    let result = sqlx::query("INSERT OR IGNORE INTO categories (name, slug) VALUES (?, ?)")
-        .bind(name)
-        .bind(slug)
+pub async fn create(
+    pool: &SqlitePool,
+    name: &str,
+    slug: &str,
+    description: &str,
+) -> Result<Option<i64>, sqlx::Error> {
+    let result =
+        sqlx::query("INSERT OR IGNORE INTO categories (name, slug, description) VALUES (?, ?, ?)")
+            .bind(name)
+            .bind(slug)
+            .bind(description)
+            .execute(pool)
+            .await?;
+    Ok((result.rows_affected() > 0).then(|| result.last_insert_rowid()))
+}
+
+/// Save what a category is about. `false` when there is no such category.
+pub async fn set_description(
+    pool: &SqlitePool,
+    id: i64,
+    description: &str,
+) -> Result<bool, sqlx::Error> {
+    let result = sqlx::query("UPDATE categories SET description = ? WHERE id = ?")
+        .bind(description)
+        .bind(id)
         .execute(pool)
         .await?;
-    Ok((result.rows_affected() > 0).then(|| result.last_insert_rowid()))
+    Ok(result.rows_affected() > 0)
 }
 
 /// Remove a category (its posts stay). `false` when there is no such category.
@@ -130,7 +164,7 @@ pub async fn ids_for_names(pool: &SqlitePool, names: &[String]) -> Vec<i64> {
             continue;
         }
         let slug = slugify(&name);
-        let _ = create(pool, &name, &slug).await;
+        let _ = create(pool, &name, &slug, "").await;
         let id: Option<i64> = crate::db::or_log(
             sqlx::query_scalar("SELECT id FROM categories WHERE slug = ? OR name = ?")
                 .bind(&slug)
@@ -148,27 +182,24 @@ pub async fn ids_for_names(pool: &SqlitePool, names: &[String]) -> Vec<i64> {
 
 /// Replace the categories of a post. Ids of categories that don't exist
 /// (deleted while the editor was open) are left out.
-pub async fn set_for_post(pool: &SqlitePool, post_id: i64, category_ids: &[i64]) {
-    let result = async {
-        let mut tx = pool.begin().await?;
-        sqlx::query("DELETE FROM post_categories WHERE post_id = ?")
-            .bind(post_id)
-            .execute(&mut *tx)
-            .await?;
-        for category_id in category_ids {
-            sqlx::query(
-                "INSERT OR IGNORE INTO post_categories (post_id, category_id)
-                 SELECT ?, id FROM categories WHERE id = ?",
-            )
-            .bind(post_id)
-            .bind(category_id)
-            .execute(&mut *tx)
-            .await?;
-        }
-        tx.commit().await
+pub async fn set_for_post(
+    connection: &mut SqliteConnection,
+    post_id: i64,
+    category_ids: &[i64],
+) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM post_categories WHERE post_id = ?")
+        .bind(post_id)
+        .execute(&mut *connection)
+        .await?;
+    for category_id in category_ids {
+        sqlx::query(
+            "INSERT OR IGNORE INTO post_categories (post_id, category_id)
+             SELECT ?, id FROM categories WHERE id = ?",
+        )
+        .bind(post_id)
+        .bind(category_id)
+        .execute(&mut *connection)
+        .await?;
     }
-    .await;
-    if let Err(e) = result {
-        tracing::error!("Failed to save categories of post {post_id}: {e}");
-    }
+    Ok(())
 }

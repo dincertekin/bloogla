@@ -222,7 +222,8 @@ body {
 }
 
 .form-group label,
-.form-group legend {
+.form-group legend,
+.form-group .form-label {
     font-size: 0.85rem;
     font-weight: 600;
     color: var(--label);
@@ -1220,6 +1221,27 @@ input::-ms-clear {
     min-width: 0;
 }
 
+/* Something to change in a row, opened by clicking its name. */
+.row-details {
+    margin-top: 0.5rem;
+    font-size: 0.85rem;
+}
+
+.row-details summary {
+    width: fit-content;
+    cursor: pointer;
+    color: var(--text-secondary);
+}
+
+.row-details form {
+    max-width: 34rem;
+    margin-top: 0.5rem;
+}
+
+.row-details textarea {
+    margin-bottom: 0.5rem;
+}
+
 .row-title {
     display: inline-block;
     max-width: 100%;
@@ -1464,6 +1486,10 @@ label.tag-chip:has(input:checked) {
     color: var(--text-secondary);
 }
 
+.form-hint a {
+    color: inherit;
+}
+
 .check-row {
     display: flex;
     align-items: flex-start;
@@ -1515,8 +1541,12 @@ code {
     font-size: 1.75rem;
     font-weight: 700;
     letter-spacing: -0.01em;
+    line-height: 1.25;
     color: var(--text-primary);
     padding: 0;
+    resize: none;
+    overflow: hidden;
+    display: block;
 }
 
 .editor-title::placeholder {

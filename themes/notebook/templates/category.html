@@ -4,6 +4,7 @@
 
 {% block content %}
 <h1 class="page-title">{{ t.posts_in_category | replace(from="{category}", to=category_name) }}</h1>
+{% if category_description %}<p class="intro-text">{{ category_description }}</p>{% endif %}
 
 {% include "templates/entries.html" %}
 {% if not posts %}<p class="empty-state">{{ t.no_posts_in_category | replace(from="{category}", to=category_name) }}</p>{% endif %}

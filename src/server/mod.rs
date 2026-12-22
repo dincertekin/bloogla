@@ -3,9 +3,11 @@
 //! - `routes`: every URL and the handler behind it
 //! - `middleware`: security checks and other code that runs around handlers
 //! - `assets`: the admin panel's CSS and JS, embedded in the binary
+//! - `connections`: closing connections nobody uses
 //! - `tls`: built-in HTTPS with Let's Encrypt
 
 mod assets;
+mod connections;
 mod middleware;
 pub mod page_cache;
 pub mod routes;
@@ -71,6 +73,7 @@ pub async fn run(config: Config, pool: SqlitePool) -> Result<(), Box<dyn std::er
         tracing::info!("{line}");
     }
     let setup_code = crate::handlers::admin::setup::prepare(&pool, &config.base_url).await?;
+    crate::db::users::give_addresses(&pool).await;
     crate::services::backup::keep_old_off_switch(&pool, std::env::var("BLOOGLA_AUTO_BACKUP").ok())
         .await;
 
@@ -119,14 +122,11 @@ pub async fn run(config: Config, pool: SqlitePool) -> Result<(), Box<dyn std::er
         Some(tls_config) => tls::serve(app, listener, tls_config, shutdown_signal(), ready).await?,
         None => {
             tracing::info!("Listening on {addr} ({})", config.base_url);
-            let listener = tokio::net::TcpListener::from_std(listener)?;
             ready();
-            axum::serve(
-                listener,
-                app.into_make_service_with_connect_info::<SocketAddr>(),
-            )
-            .with_graceful_shutdown(shutdown_signal())
-            .await?;
+            let plain = axum_server::accept::DefaultAcceptor::new();
+            connections::server(listener, plain, shutdown_signal())?
+                .serve(app.into_make_service_with_connect_info::<SocketAddr>())
+                .await?;
         }
     }
 

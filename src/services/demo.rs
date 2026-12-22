@@ -189,8 +189,9 @@ async fn add_everything(pool: &SqlitePool, owner_id: i64) -> Result<(), sqlx::Er
         .await?;
         if !demo.tags.is_empty() {
             let names: Vec<String> = demo.tags.iter().map(|t| t.to_string()).collect();
-            let tag_ids = tags::with_new(pool, &[], &names).await;
-            tags::set_for_post(pool, id, &tag_ids).await;
+            let mut connection = pool.acquire().await?;
+            let tag_ids = tags::with_new(&mut connection, &[], &names).await?;
+            tags::set_for_post(&mut connection, id, &tag_ids).await?;
         }
         ids.insert(demo.slug, id);
     }

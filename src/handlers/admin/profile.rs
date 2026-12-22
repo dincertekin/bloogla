@@ -32,7 +32,15 @@ pub struct ProfileTemplate {
     /// Whether two-factor login is on, and how many recovery codes are unused.
     pub two_factor: bool,
     pub recovery_codes_left: i64,
+    /// What their page on the site shows (`/author/name`).
+    pub bio: String,
+    pub photo: String,
+    /// Address of that page, once they have a public post.
+    pub author_page: Option<String>,
 }
+
+/// Longest bio accepted.
+const MAX_BIO_CHARS: usize = 500;
 
 /// Turning on two-factor login (`codes` empty), or the recovery codes to save
 /// (shown once, right after turning it on or making new ones).
@@ -67,6 +75,11 @@ pub struct ProfileForm {
     /// `en`, `tr`, or empty for the site's language.
     #[serde(default)]
     language: String,
+    #[serde(default)]
+    bio: String,
+    /// A picture from Media (its address), or empty.
+    #[serde(default)]
+    photo: String,
     /// Asked for only when the email changes.
     #[serde(default)]
     current_password: String,
@@ -154,6 +167,7 @@ pub async fn page(
     Extension(me): Extension<CurrentUser>,
 ) -> impl IntoResponse {
     let language = users::language_of(&state.pool, me.id).await;
+    let (bio, photo) = users::bio_and_photo(&state.pool, me.id).await;
     ProfileTemplate {
         blog_name: settings::load(&state.pool).await.blog_name.clone(),
         language,
@@ -161,6 +175,13 @@ pub async fn page(
         password_rules: PASSWORD_RULES,
         two_factor: users::two_factor(&state.pool, me.id).await.is_some(),
         recovery_codes_left: users::recovery_codes_left(&state.pool, me.id).await,
+        bio,
+        photo,
+        author_page: users::listed_authors(&state.pool)
+            .await
+            .iter()
+            .find(|author| author.id == me.id)
+            .map(|author| crate::handlers::site::pages::author_path(&author.slug)),
         me,
     }
 }
@@ -180,6 +201,22 @@ pub async fn update(
     }
     if !email.contains('@') {
         return alert(me.lang, "error", "Enter a valid email address.");
+    }
+    let bio = form.bio.split_whitespace().collect::<Vec<_>>().join(" ");
+    if bio.chars().count() > MAX_BIO_CHARS {
+        return alert(
+            me.lang,
+            "error",
+            "The text about you is too long. It can have up to 500 characters.",
+        );
+    }
+    let photo = form.photo.trim();
+    if !photo.is_empty() && !crate::content::text::is_image_address(photo) {
+        return alert(
+            me.lang,
+            "error",
+            "Choose an image from the media library or use an https:// address.",
+        );
     }
     let taken = users::id_by_email(&state.pool, email)
         .await
@@ -208,7 +245,17 @@ pub async fn update(
 
     let language = Lang::parse(&form.language).map_or("", Lang::code);
     let previous_language = users::language_of(&state.pool, me.id).await;
-    match users::update_profile(&state.pool, &me, form.name.trim(), email, language).await {
+    let saved = users::update_profile(
+        &state.pool,
+        &me,
+        form.name.trim(),
+        email,
+        language,
+        &bio,
+        photo,
+    )
+    .await;
+    match saved {
         // A new language applies to the whole page, so reload it. A new
         // email too: it empties the password field and shows the new address.
         Ok(version) if language != previous_language || email_changes => {

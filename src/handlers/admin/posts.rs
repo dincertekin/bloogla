@@ -267,11 +267,14 @@ async fn new_page_for(
         is_page: kind.is_page(),
         author_id: Some(me.id),
         author_name: Some(me.display_name().to_string()),
+        author_slug: None,
+        version: 0,
         trashed_at: None,
         reading_time: 0,
         tags: Vec::new(),
         categories: Vec::new(),
         url: String::new(),
+        author_url: None,
     };
     editor(&state, me, post, &Ticked::default(), None, false).await
 }
@@ -409,6 +412,10 @@ pub async fn create_page(
     create(state, me, form, Kind::Page).await
 }
 
+/// Why the editor came back instead of saving.
+const NO_TITLE: &str = "Add a title first.";
+const CHANGED: &str = "This was saved somewhere else after you opened it, so your changes aren't saved yet. Open it in a new tab to see the other version. If you save again, yours replaces it and the other one stays in Earlier versions.";
+
 /// Re-show the editor with the submitted values and a message.
 async fn editor_with_error(
     state: &AppState,
@@ -417,6 +424,7 @@ async fn editor_with_error(
     is_page: bool,
     author_id: Option<i64>,
     form: &PostForm,
+    message: &str,
 ) -> Response {
     let tz = settings::load(&state.pool).await.timezone;
     let post = form.to_post(
@@ -430,7 +438,7 @@ async fn editor_with_error(
         tags: form.tag_ids.iter().copied().collect(),
         categories: form.category_ids.iter().copied().collect(),
     };
-    let message = me.t("Add a title first.").to_string();
+    let message = me.lang.t_owned(message);
     editor(state, me, post, &ticked, Some(message), false).await
 }
 
@@ -455,7 +463,7 @@ async fn create(
         }
         Err(SaveError::MissingTitle) => {
             let author = Some(me.id);
-            editor_with_error(&state, me, 0, kind.is_page(), author, &form).await
+            editor_with_error(&state, me, 0, kind.is_page(), author, &form, NO_TITLE).await
         }
         Err(SaveError::Forbidden) => forbidden(me.lang),
         Err(_) => database_error(me.lang),
@@ -467,7 +475,7 @@ pub async fn update(
     State(state): State<AppState>,
     Extension(me): Extension<CurrentUser>,
     Path(id): Path<i64>,
-    Form(form): Form<PostForm>,
+    Form(mut form): Form<PostForm>,
 ) -> Response {
     match posts::update(&state.pool, &me, id, &form).await {
         Ok(()) => {
@@ -478,7 +486,17 @@ pub async fn update(
         }
         Err(SaveError::MissingTitle) => {
             let (author_id, is_page) = posts::owner(&state.pool, id).await.unwrap_or((None, false));
-            editor_with_error(&state, me, id, is_page, author_id, &form).await
+            editor_with_error(&state, me, id, is_page, author_id, &form, NO_TITLE).await
+        }
+        Err(SaveError::Changed) => {
+            let Some(current) = posts::find(&state.pool, id).await else {
+                return (StatusCode::NOT_FOUND, Html(me.t("Post not found"))).into_response();
+            };
+            // The writer has been told, so saving again goes through. The
+            // other version is then kept under "Earlier versions".
+            form.version = Some(current.version);
+            let (is_page, author_id) = (current.is_page, current.author_id);
+            editor_with_error(&state, me, id, is_page, author_id, &form, CHANGED).await
         }
         Err(SaveError::NotFound) => {
             (StatusCode::NOT_FOUND, Html(me.t("Post not found"))).into_response()

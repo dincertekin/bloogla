@@ -20,6 +20,9 @@ tower-sessions-sqlx-store = { version = "0.15.1", features = ["sqlite"] }
 
 # Built-in HTTPS (Let's Encrypt)
 axum-server = "0.8"
+# The clock behind the time limits for idle connections (axum and axum-server
+# already use this crate, so it adds nothing new)
+hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
 rustls-acme = { version = "0.15", default-features = false, features = ["ring", "tls12", "webpki-roots", "axum"] }
 futures-util = "0.3"
 

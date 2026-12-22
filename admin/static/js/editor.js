@@ -27,6 +27,36 @@
     let dirty = false;
 
     const titleField = form.querySelector("[name=title]");
+    const versionField = form.querySelector("[name=version]");
+
+    // The title is one line of text that wraps: the field grows with it.
+    const fitTitle = () => {
+        titleField.style.height = "auto";
+        titleField.style.height = `${titleField.scrollHeight}px`;
+    };
+    const setTitle = (title) => {
+        titleField.value = title;
+        fitTitle();
+    };
+    titleField.addEventListener("input", () => {
+        // Pasted line breaks become spaces.
+        if (/[\r\n]/.test(titleField.value)) titleField.value = titleField.value.replace(/\s*[\r\n]+\s*/g, " ");
+        fitTitle();
+    });
+    titleField.addEventListener("keydown", (event) => {
+        // Enter goes on to the text (not while choosing a word in an
+        // input method, like for Japanese).
+        if (event.key === "Enter" && !event.isComposing) {
+            event.preventDefault();
+            editor.commands.focus("start");
+            // That waits for the next frame; without this, the first letters
+            // of someone typing on would land in the title.
+            editor.view.focus();
+        }
+    });
+    window.addEventListener("resize", fitTitle);
+    document.fonts?.ready.then(fitTitle);
+    fitTitle();
 
     // Keep a copy of unsaved text in this browser, in case the tab closes.
     // A new post gets its own address once saved, so the key is read each time.
@@ -58,7 +88,7 @@
         banner.hidden = false;
     }
     document.getElementById("draft-restore").addEventListener("click", () => {
-        titleField.value = stored.title;
+        setTitle(stored.title);
         setMarkdown(stored.content);
         banner.hidden = true;
         dirty = true;
@@ -82,7 +112,7 @@
         const response = await fetch(`/admin/posts/${form.dataset.postId}/revisions/${button.dataset.revision}`);
         if (!response.ok) return;
         const revision = await response.json();
-        titleField.value = revision.title;
+        setTitle(revision.title);
         setMarkdown(revision.content);
         dirty = true;
         showPreview(false);
@@ -129,6 +159,8 @@
             const address = new URL(response.url);
             if (!response.ok || !address.searchParams.has("saved")) {
                 // The editor came back with a message, like "Add a title first."
+                // or that someone else saved it (then saving again goes through).
+                versionField.value = page.querySelector("[name=version]")?.value ?? versionField.value;
                 const message = page.getElementById("save-status");
                 showError(message && message.textContent.trim()
                     ? message.innerHTML
@@ -142,6 +174,7 @@
             const saved = page.getElementById("editor-form");
             form.setAttribute("action", saved.getAttribute("action"));
             form.dataset.postId = saved.dataset.postId;
+            versionField.value = saved.querySelector("[name=version]").value;
             slugInput.value = saved.querySelector("[name=slug]").value;
             showAddress();
             address.searchParams.delete("saved");
@@ -168,7 +201,6 @@
     });
 
     // Show the address a new post will get while its title is typed
-    const titleInput = form.querySelector("[name=title]");
     const slugInput = form.querySelector("[name=slug]");
     const toSlug = (text) =>
         text
@@ -181,8 +213,8 @@
             .replace(/^-+|-+$/g, "");
     slugInput.dataset.fallback = slugInput.placeholder;
     if (!slugInput.value) {
-        titleInput.addEventListener("input", () => {
-            slugInput.placeholder = toSlug(titleInput.value) || slugInput.dataset.fallback;
+        titleField.addEventListener("input", () => {
+            slugInput.placeholder = toSlug(titleField.value) || slugInput.dataset.fallback;
             showAddress();
         });
     }
