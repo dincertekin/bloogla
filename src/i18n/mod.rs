@@ -217,6 +217,7 @@ pub const THEME_STRINGS: &[(&str, &str)] = &[
     ("back_to_all_posts", "Back to all posts"),
     ("by_name", "by {name}"),
     ("categories", "Categories"),
+    ("cancel", "Cancel"),
     ("category_category", "Category: {category}"),
     ("comment", "Comment"),
     ("comments", "Comments"),
@@ -253,6 +254,9 @@ pub const THEME_STRINGS: &[(&str, &str)] = &[
     ("posts_tagged_with_tag", "Posts tagged with {tag}"),
     ("powered_by_name", "Powered by {name}"),
     ("previous_post", "Previous post"),
+    ("related_posts", "Related posts"),
+    ("reply", "Reply"),
+    ("reply_to_name", "Reply to {name}"),
     ("search_posts", "Search posts..."),
     ("search_query", "Search: {query}"),
     ("scheme_dark", "Light or dark: always dark"),
@@ -266,6 +270,7 @@ pub const THEME_STRINGS: &[(&str, &str)] = &[
         "the_page_you_are_looking_for",
         "The page you are looking for doesn't exist or has moved.",
     ),
+    ("updated_date", "Updated {date}"),
     ("website", "Website"),
 ];
 

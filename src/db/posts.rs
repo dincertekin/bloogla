@@ -7,7 +7,7 @@
 //! the rules about who may change what.
 
 use crate::app::models::{CurrentUser, Post, PostForm};
-use crate::content::text::slugify;
+use crate::content::text::{one_line, slugify};
 use crate::db::{or_log, tags};
 
 use sqlx::{SqliteConnection, SqlitePool};
@@ -16,7 +16,9 @@ use sqlx::{SqliteConnection, SqlitePool};
 /// a missing column makes `FromRow` fail at runtime, not at compile time.
 /// Cover image sizes come from the media library (for `/uploads/...` covers),
 /// so themes can reserve the space before the image loads.
-pub const POST_SELECT: &str = "SELECT id, title, slug, content, cover_image,
+pub const POST_SELECT: &str = "SELECT id, title, slug, content, summary, cover_image,
+        COALESCE((SELECT alt_text FROM media
+                  WHERE media.filename = substr(posts.cover_image, 10)), '') AS cover_alt,
         (SELECT width FROM media WHERE media.filename = substr(posts.cover_image, 10)) AS cover_width,
         (SELECT height FROM media WHERE media.filename = substr(posts.cover_image, 10)) AS cover_height,
         (SELECT '/uploads/' || small_filename FROM media
@@ -26,7 +28,7 @@ pub const POST_SELECT: &str = "SELECT id, title, slug, content, cover_image,
         COALESCE(views, 0) AS views, status, is_page, author_id,
         (SELECT NULLIF(name, '') FROM users WHERE users.id = posts.author_id) AS author_name,
         (SELECT slug FROM users WHERE users.id = posts.author_id AND name != '') AS author_slug,
-        version,
+        version, updated_at,
         COALESCE(published_at, CURRENT_TIMESTAMP) AS published_at,
         COALESCE(created_at, CURRENT_TIMESTAMP) AS created_at, trashed_at
     FROM posts";
@@ -144,6 +146,57 @@ pub(crate) fn neighbour_query(newer: bool) -> String {
                 OR (datetime(published_at) = datetime(?) AND id {compare} ?))
          ORDER BY datetime(published_at) {order}, id {order} LIMIT 1"
     )
+}
+
+/// Tags and categories of a post that [`related`] looks at, at most, and the
+/// posts it considers from each. They keep it quick on a site with thousands
+/// of posts in one category.
+const RELATED_TERMS: usize = 20;
+const RELATED_FROM_EACH: i64 = 50;
+
+/// Other listed posts that share the most tags and categories with `post`
+/// (which has its own loaded), the newest first among equals.
+pub async fn related(pool: &SqlitePool, post: &Post, limit: i64) -> Vec<PostLink> {
+    let tags = post.tags.iter().map(|tag| ("post_tags", "tag_id", tag.id));
+    let categories = post
+        .categories
+        .iter()
+        .map(|category| ("post_categories", "category_id", category.id));
+    // Each of these reads only the newest few rows of an index. The ids come
+    // from the database, so they're safe to write into the query.
+    let sources: Vec<String> = categories
+        .chain(tags)
+        .take(RELATED_TERMS)
+        .map(|(table, column, id)| {
+            format!(
+                "SELECT * FROM (SELECT post_id FROM {table} WHERE {column} = {id}
+                 ORDER BY post_id DESC LIMIT {RELATED_FROM_EACH})"
+            )
+        })
+        .collect();
+    if sources.is_empty() {
+        return Vec::new();
+    }
+    let rows: Vec<(String, String)> = or_log(
+        sqlx::query_as(&format!(
+            "SELECT title, slug FROM posts
+             JOIN (SELECT post_id, COUNT(*) AS shared FROM ({}) GROUP BY post_id) ON post_id = id
+             WHERE {LISTED_POST_FILTER} AND id != ?
+             ORDER BY shared DESC, datetime(published_at) DESC, id DESC LIMIT ?",
+            sources.join(" UNION ALL ")
+        ))
+        .bind(post.id)
+        .bind(limit)
+        .fetch_all(pool)
+        .await,
+        "related posts",
+    );
+    rows.into_iter()
+        .map(|(title, slug)| PostLink {
+            title,
+            url: crate::server::routes::post_path(&slug, false),
+        })
+        .collect()
 }
 
 /// Pages visitors may see, for the menu editor in Settings:
@@ -417,6 +470,18 @@ pub async fn for_sitemap(pool: &SqlitePool) -> Vec<(i64, String, bool, String)> 
     )
 }
 
+/// When posts were marked as updated, by id (only those that were), for the
+/// sitemap.
+pub async fn updated_dates(pool: &SqlitePool) -> std::collections::HashMap<i64, String> {
+    let rows: Vec<(i64, String)> = or_log(
+        sqlx::query_as("SELECT id, updated_at FROM posts WHERE updated_at IS NOT NULL")
+            .fetch_all(pool)
+            .await,
+        "updated posts",
+    );
+    rows.into_iter().collect()
+}
+
 /// Posts published in the last two days, newest first, for Google News
 /// (which only takes those, up to 1,000): title, slug and publish time.
 pub async fn for_news_sitemap(pool: &SqlitePool) -> Vec<(String, String, String)> {
@@ -529,6 +594,8 @@ pub struct ExportedPost {
     pub published_at: String,
     pub is_page: bool,
     pub author_id: Option<i64>,
+    pub summary: String,
+    pub updated_at: Option<String>,
 }
 
 /// Every post and page outside the trash, drafts too, oldest first.
@@ -536,7 +603,7 @@ pub async fn all_for_export(pool: &SqlitePool) -> Vec<ExportedPost> {
     or_log(
         sqlx::query_as(
             "SELECT id, title, slug, content, cover_image, status, published_at, is_page,
-                    author_id
+                    author_id, summary, updated_at
              FROM posts WHERE trashed_at IS NULL ORDER BY published_at",
         )
         .fetch_all(pool)
@@ -555,14 +622,15 @@ pub struct ImportedPost<'a> {
     pub published_at: &'a str,
     pub is_page: bool,
     pub author_id: i64,
+    pub summary: &'a str,
 }
 
 /// Save an imported post or page and return its id.
 pub async fn add_imported(pool: &SqlitePool, post: &ImportedPost<'_>) -> Result<i64, sqlx::Error> {
     let result = sqlx::query(
         "INSERT INTO posts (title, slug, content, cover_image, status, published_at, is_page,
-                            author_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                            author_id, summary)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(post.title)
     .bind(post.slug)
@@ -572,6 +640,7 @@ pub async fn add_imported(pool: &SqlitePool, post: &ImportedPost<'_>) -> Result<
     .bind(post.published_at)
     .bind(post.is_page)
     .bind(post.author_id)
+    .bind(post.summary)
     .execute(pool)
     .await?;
     Ok(result.last_insert_rowid())
@@ -678,11 +747,14 @@ pub async fn create(
     let slug = unique_slug(&mut tx, slug_source, None)
         .await
         .map_err(|e| database_error("generate slug", e))?;
-    let post = form.to_post(0, is_page, Some(me.id), slug, tz);
+    let author_id = chosen_author(&mut tx, me, form, Some(me.id))
+        .await
+        .map_err(|e| database_error("find author", e))?;
+    let post = form.to_post(0, is_page, author_id, slug, tz);
     let id = sqlx::query(
         "INSERT INTO posts (title, slug, content, cover_image, status, published_at, is_page,
-                            author_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                            author_id, summary)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&title)
     .bind(&post.slug)
@@ -691,7 +763,8 @@ pub async fn create(
     .bind(&post.status)
     .bind(&post.published_at)
     .bind(post.is_page)
-    .bind(me.id)
+    .bind(post.author_id)
+    .bind(&post.summary)
     .execute(&mut *tx)
     .await
     .map_err(|e| database_error("insert post", e))?
@@ -722,15 +795,15 @@ pub async fn update(
     // Everything is saved together, or nothing is. Other saves wait until
     // this one is done, so what's read here can't change before it's written.
     let mut tx = start_saving(pool).await?;
-    let existing: Option<(String, bool, String, String, Option<i64>, i64)> = sqlx::query_as(
-        "SELECT slug, is_page, title, content, author_id, version FROM posts WHERE id = ?",
-    )
-    .bind(id)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(|e| database_error("load post", e))?;
-    let (old_slug, is_page, old_title, old_content, author_id, version) =
-        existing.ok_or(SaveError::NotFound)?;
+    let existing: Option<Post> = sqlx::query_as(&format!("{POST_SELECT} WHERE id = ?"))
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|e| database_error("load post", e))?;
+    let existing = existing.ok_or(SaveError::NotFound)?;
+    let was_public = is_live(&existing);
+    let (old_slug, old_title, old_content) = (existing.slug, existing.title, existing.content);
+    let (is_page, author_id) = (existing.is_page, existing.author_id);
     if !me.can_edit(author_id, is_page) {
         return Err(SaveError::Forbidden);
     }
@@ -738,7 +811,10 @@ pub async fn update(
     if title.is_empty() {
         return Err(SaveError::MissingTitle);
     }
-    if form.version.is_some_and(|opened| opened != version) {
+    if form
+        .version
+        .is_some_and(|opened| opened != existing.version)
+    {
         return Err(SaveError::Changed);
     }
 
@@ -752,6 +828,9 @@ pub async fn update(
         _ => old_slug.clone(),
     };
 
+    let author_id = chosen_author(&mut tx, me, form, author_id)
+        .await
+        .map_err(|e| database_error("find author", e))?;
     let post = form.to_post(id, is_page, author_id, slug, tz);
     if old_title != title || old_content != post.content {
         save_revision(&mut tx, id, &old_title, &old_content)
@@ -761,7 +840,9 @@ pub async fn update(
 
     sqlx::query(
         "UPDATE posts SET title = ?, slug = ?, content = ?, cover_image = ?, status = ?,
-                published_at = ?, version = version + 1
+                published_at = ?, author_id = ?, summary = ?, version = version + 1,
+                updated_at = CASE WHEN ? THEN CURRENT_TIMESTAMP WHEN ? THEN NULL
+                                  ELSE updated_at END
          WHERE id = ?",
     )
     .bind(&title)
@@ -770,6 +851,11 @@ pub async fn update(
     .bind(&post.cover_image)
     .bind(&post.status)
     .bind(&post.published_at)
+    .bind(post.author_id)
+    .bind(&post.summary)
+    // Only something readers could already see can be an update.
+    .bind(form.mark_updated.is_some() && was_public)
+    .bind(form.remove_updated.is_some())
     .bind(id)
     .execute(&mut *tx)
     .await
@@ -798,10 +884,22 @@ async fn start_saving(
         .map_err(|e| database_error("start saving", e))
 }
 
-/// A title as typed, without line breaks or extra spaces (the title field
-/// wraps, so a pasted title can have them).
-fn one_line(title: &str) -> String {
-    title.split_whitespace().collect::<Vec<_>>().join(" ")
+/// Who a post is by: the person an admin or editor chose, if they still
+/// have an account, or else `current`.
+async fn chosen_author(
+    connection: &mut SqliteConnection,
+    me: &CurrentUser,
+    form: &PostForm,
+    current: Option<i64>,
+) -> Result<Option<i64>, sqlx::Error> {
+    if !me.can_edit_all() {
+        return Ok(current);
+    }
+    let chosen: Option<i64> = sqlx::query_scalar("SELECT id FROM users WHERE id = ?")
+        .bind(form.author_id)
+        .fetch_optional(connection)
+        .await?;
+    Ok(chosen.or(current))
 }
 
 async fn redirect_slug(

@@ -184,6 +184,7 @@ async fn add_everything(pool: &SqlitePool, owner_id: i64) -> Result<(), sqlx::Er
                 published_at: &date(demo.days_ago, 9 + (demo.days_ago.unsigned_abs() % 9) as u32),
                 is_page,
                 author_id: owner_id,
+                summary: "",
             },
         )
         .await?;
@@ -245,6 +246,7 @@ async fn add_everything(pool: &SqlitePool, owner_id: i64) -> Result<(), sqlx::Er
                     content: text,
                     status,
                     created_at: Some(date(days_ago, 18)),
+                    parent_id: None,
                 },
             )
             .await?;

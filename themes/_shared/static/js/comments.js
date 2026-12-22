@@ -11,6 +11,32 @@
         document.querySelectorAll('.comment-form [name="ts"]').forEach((input) => (input.value = openedAt));
     stamp();
 
+    // "Reply" under a comment: the form says who it answers, and sends that
+    // comment's number along. Without JavaScript the buttons stay hidden.
+    const showReplyButtons = () =>
+        document.querySelectorAll("[data-reply]").forEach((button) => (button.hidden = false));
+    showReplyButtons();
+
+    const replyTo = (id) => {
+        const note = document.querySelector("[data-replying]");
+        const field = document.querySelector('#comments [name="parent_id"]');
+        // A theme's own comments.html may not have them.
+        if (!note || !field) return;
+        const button = id && document.querySelector(`[data-reply="${id}"]`);
+        field.value = button ? id : "";
+        note.hidden = !button;
+        if (button) {
+            note.querySelector("span").textContent = note.dataset.replying.replace("{name}", () => button.dataset.name);
+        }
+    };
+    document.addEventListener("click", (event) => {
+        const reply = event.target.closest("[data-reply]");
+        const cancel = event.target.closest("[data-reply-cancel]");
+        if (!reply && !cancel) return;
+        replyTo(reply?.dataset.reply);
+        document.querySelector('#comments [name="content"]').focus();
+    });
+
     const lessMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
     const wait = (ms) => new Promise((resolve) => setTimeout(resolve, lessMotion.matches ? 0 : ms));
 
@@ -54,11 +80,13 @@
 
             // Not accepted (too long, or too many at once): keep what was written.
             const result = new URL(response.url).searchParams.get("comment");
+            let answered = "";
             const refused = result === "invalid" || result === "slow";
             if (refused) {
                 for (const name of ["name", "email", "content"]) {
                     fresh.querySelector(`[name="${name}"]`).value = form.querySelector(`[name="${name}"]`).value;
                 }
+                answered = form.querySelector('[name="parent_id"]')?.value;
             } else {
                 form.classList.remove("is-sending");
                 form.classList.add("is-done");
@@ -67,6 +95,8 @@
             }
             document.getElementById("comments").replaceWith(fresh);
             stamp();
+            showReplyButtons();
+            replyTo(answered);
             fresh.querySelector(".comment-notice")?.scrollIntoView({ block: "center", behavior: "smooth" });
             if (refused) shake(fresh.querySelector(".comment-form button"));
         } catch {

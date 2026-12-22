@@ -921,6 +921,73 @@ a.byline-name:hover {
     text-decoration: underline;
 }
 
+/* ---- Related posts, and replies to comments ---- */
+
+.related-posts {
+    margin: 2.5rem auto 1rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--rule);
+    font-family: var(--sans);
+}
+
+.related-posts h2 {
+    margin: 0 0 0.5rem;
+    font-family: inherit;
+    font-size: 0.8rem;
+    font-weight: 400;
+    letter-spacing: 0;
+    color: var(--text-muted);
+}
+
+.related-posts ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.related-posts a {
+    display: block;
+    padding: 0.5rem 0;
+    font-weight: 700;
+    line-height: 1.35;
+    color: var(--text);
+    text-decoration: none;
+}
+
+.related-posts a:hover {
+    color: var(--accent);
+}
+
+.comment.comment-reply {
+    margin-inline-start: 1rem;
+    padding-inline-start: 1rem;
+    border-inline-start: 2px solid var(--rule);
+}
+
+.comment-link {
+    min-height: 24px;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    font-family: var(--sans);
+    font-size: 0.85rem;
+    color: var(--text-muted);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+
+.comment-link:hover {
+    color: var(--text);
+}
+
+.comment-replying {
+    margin: 1.5rem 0 0;
+    font-family: var(--sans);
+    font-size: 0.9rem;
+}
+
 /* What a category is about, and a writer's page: photo, name, a few words. */
 .intro-text {
     max-width: 38rem;

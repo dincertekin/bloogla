@@ -3,6 +3,7 @@ const { test, expect } = require("@playwright/test");
 const { start, address, owner } = require("./site");
 
 let site;
+let signedIn; // the cookies from setting up
 
 test.beforeAll(async ({ browser }) => {
     site = await start();
@@ -16,17 +17,15 @@ test.beforeAll(async ({ browser }) => {
     await page.fill("[name=confirm_password]", owner.password);
     await page.click("[type=submit]");
     await expect(page).toHaveURL(`${address}/admin`);
+    signedIn = await page.context().cookies();
     await page.close();
 });
 
 test.afterAll(() => site?.stop());
 
 test.beforeEach(async ({ page }) => {
-    await page.goto(`${address}/admin/login`);
-    await page.fill("[name=email]", owner.email);
-    await page.fill("[name=password]", owner.password);
-    await page.click("[type=submit]");
-    await expect(page).toHaveURL(`${address}/admin`);
+    // Signing in for every test would run into the limit on sign-ins.
+    await page.context().addCookies(signedIn);
 });
 
 const title = (page) => page.locator(".editor-title");
@@ -126,4 +125,54 @@ test("a long title wraps instead of being cut off", async ({ page }) => {
     await page.keyboard.type("Wash them first.");
     await expect(title(page)).toHaveValue(long);
     await expect(text(page)).toContainText("Wash them first.");
+});
+
+test("a reader answers a comment under the post", async ({ page, browser }) => {
+    await write(page, "Plum tart", "Slice the plums.", "published");
+    const visitor = await browser.newPage();
+    const comments = visitor.locator("article.comment");
+    const send = async (name, words) => {
+        await visitor.fill("[name=name]", name);
+        await visitor.fill("[name=content]", words);
+        // Faster than a person could, a comment is taken for a bot's.
+        await visitor.waitForTimeout(4000);
+        await visitor.getByRole("button", { name: "Post comment" }).click();
+        await expect(visitor.locator(".comment-notice")).toBeVisible();
+    };
+    await visitor.goto(`${address}/post/plum-tart`);
+    await send("Ada", "Which plums?");
+
+    // The owner approves it by answering it.
+    await page.goto(`${address}/admin/comments`);
+    const waiting = page.locator("[data-item]", { hasText: "Which plums?" });
+    await waiting.getByText("Approve and reply").click();
+    await page.getByRole("textbox", { name: "Your reply to Ada" }).fill("Any ripe ones.");
+    await waiting.getByRole("button", { name: "Reply", exact: true }).click();
+    await expect(waiting).toHaveCount(0);
+
+    await visitor.goto(`${address}/post/plum-tart`);
+    await expect(comments).toHaveCount(2);
+    await comments.nth(1).getByRole("button", { name: "Reply" }).click();
+    await expect(visitor.locator("[name=content]")).toBeFocused();
+    await expect(visitor.locator(".comment-replying span")).toHaveText("Reply to Ada");
+    await expect(visitor.locator("[name=parent_id]")).not.toHaveValue("");
+    await visitor.getByRole("button", { name: "Cancel" }).click();
+    await expect(visitor.locator(".comment-replying")).toBeHidden();
+    await expect(visitor.locator("[name=parent_id]")).toHaveValue("");
+    await visitor.close();
+});
+
+test("marking a post as updated works without a reload, once", async ({ page }) => {
+    await write(page, "Apple pie", "Peel the apples.", "published");
+    // Its date is filled in, so saving again later doesn't move it to "now".
+    await expect(page.getByLabel("Publish date")).not.toHaveValue("");
+    await page.getByLabel("Mark as updated").check();
+    await page.getByLabel("Summary").fill("A pie for autumn.");
+    await page.keyboard.press("ControlOrMeta+s");
+    // The box is empty again, and the date can be taken away.
+    await expect(page.getByLabel("Remove the updated date")).toBeVisible();
+    await expect(page.getByLabel("Mark as updated")).not.toBeChecked();
+    await page.goto(`${address}/post/apple-pie`);
+    await expect(page.locator(".dt-updated")).toContainText("Updated");
+    await expect(page.locator("meta[name=description]")).toHaveAttribute("content", "A pie for autumn.");
 });

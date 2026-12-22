@@ -7,6 +7,7 @@
     <header class="entry-header">
         <div class="mono">
             <time class="dt-published" datetime="{{ post.published_at }}">{{ post.created_at }}</time>
+            {% if post.updated_on %} &middot; <time class="dt-updated" datetime="{{ post.updated_at }}">{{ t.updated_date | replace(from="{date}", to=post.updated_on) }}</time>{% endif %}
             &middot; {{ t.n_min_read | replace(from="{n}", to=post.reading_time ~ "") }}
             {% if post.author_name %}&middot; {% if post.author_url %}<a class="p-author" href="{{ post.author_url }}">{{ post.author_name }}</a>{% else %}<span class="p-author">{{ post.author_name }}</span>{% endif %}{% endif %}
         </div>
@@ -14,7 +15,7 @@
     </header>
 
     {% if post.cover_image %}
-    <img src="{{ post.cover_image }}" alt="" class="entry-cover" decoding="sync" fetchpriority="high"
+    <img src="{{ post.cover_image }}" alt="{{ post.cover_alt }}" class="entry-cover" decoding="sync" fetchpriority="high"
         {% if post.cover_width %}width="{{ post.cover_width }}" height="{{ post.cover_height }}"{% endif %}
         {% if post.cover_small %}srcset="{{ post.cover_small }} 800w, {{ post.cover_image }} {{ post.cover_width }}w" sizes="(max-width: 700px) 100vw, 640px"{% endif %} />
     {% endif %}
@@ -31,6 +32,7 @@
     {% endif %}
 
     {% include "templates/post_nav.html" %}
+    {% include "templates/related_posts.html" %}
 
     {{ subscribe_form | safe }}
     {% if comments_enabled %}

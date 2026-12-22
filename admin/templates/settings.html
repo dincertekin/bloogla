@@ -325,6 +325,27 @@
 </section>
 </form>
 
+<section class="card">
+    <h2 class="section-title">{{ me.t("Your list") }}</h2>
+    <form hx-post="/admin/subscribers/import" hx-encoding="multipart/form-data" hx-target="find .form-status" hx-swap="innerHTML">
+        <div class="form-group">
+            <label for="subscribers-file">{{ me.t("Add subscribers from a file (.csv or .txt)") }}</label>
+            <input type="file" id="subscribers-file" name="file" class="form-control" style="max-width: 26rem"
+                accept=".csv,.txt,text/csv,text/plain" required />
+            <span class="form-hint">{{ me.t("Works with files from Mailchimp, Substack, Ghost or a spreadsheet. Add only people who agreed to get your emails, and leave out anyone who unsubscribed. They aren't asked to confirm again.") }}</span>
+        </div>
+        <div class="form-status"></div>
+        <div class="button-row">
+            <button type="submit" class="btn btn-secondary">{{ me.t("Add from file") }}</button>
+            <a href="/admin/subscribers.csv" class="btn btn-ghost" download>{{ me.t("Download the list") }}</a>
+        </div>
+    </form>
+</section>
+
+{% if subscribers.is_cut() %}
+<p class="form-hint" style="margin-bottom: 0.75rem">{{ me.tv2("Showing the newest {shown} of {total} subscribers. Download the list to see everyone.", subscribers.rows.len(), subscribers.total) }}</p>
+{% endif %}
+
 <div id="subscriber-list" class="item-list" data-empty-text="{{ me.t("No subscribers yet.") }}" {% if subscribers.rows.is_empty() %}hidden{% endif %}>
     {% for row in subscribers.rows %}
     <div class="list-row" id="subscriber-{{ row.id }}" data-item>

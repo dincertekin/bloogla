@@ -4,18 +4,27 @@
     </h2>
 
     {% for comment in comments %}
-    <article class="comment" id="comment-{{ comment.id }}">
+    <article class="comment{% if comment.reply_to %} comment-reply{% endif %}" id="comment-{{ comment.id }}">
         <header class="comment-meta">
             <strong>{{ comment.author }}</strong>
+            {% if comment.reply_to %}<span class="comment-optional">{{ t.reply_to_name | replace(from="{name}", to=comment.reply_to) }}</span>{% endif %}
             <time>{{ comment.date }}</time>
         </header>
         <div class="comment-body">{{ comment.html | safe }}</div>
+        {# Shown by comments.js, which it needs to work. #}
+        <button type="button" class="comment-link" data-reply="{{ comment.id }}" data-name="{{ comment.author }}" hidden>{{ t.reply }}</button>
     </article>
     {% endfor %}
 
     {% if comment_notice %}
     <p class="comment-notice" role="status">{{ comment_notice }}</p>
     {% endif %}
+
+    <!-- Who the comment answers, after choosing Reply (see comments.js). -->
+    <p class="comment-replying" data-replying="{{ t.reply_to_name }}" hidden>
+        <span></span>
+        <button type="button" class="comment-link" data-reply-cancel>{{ t.cancel }}</button>
+    </p>
 
     <form class="comment-form" method="POST" action="{{ comment_action }}">
         <h3>{{ t.leave_a_comment }}</h3>
@@ -38,6 +47,7 @@
             <label>{{ t.website }} <input type="text" name="website" tabindex="-1" autocomplete="off" /></label>
         </div>
         <input type="hidden" name="ts" />
+        <input type="hidden" name="parent_id" />
         <button type="submit">{{ t.post_comment }}</button>
     </form>
     <script src="{{ theme_url }}/static/js/comments.js?v={{ asset_version }}" defer></script>

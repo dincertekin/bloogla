@@ -102,10 +102,7 @@ pub async fn submit(
     }
 
     let email = form.email.trim();
-    let valid = (3..=200).contains(&email.len())
-        && email.contains('@')
-        && !email.contains(char::is_whitespace);
-    if !valid {
+    if !crate::services::subscriber_list::is_address(email) {
         return back("invalid");
     }
     if !super::allow_from(&state, peer, &headers) {
@@ -222,30 +219,10 @@ async fn message_page_html(
 ) -> Response {
     let site = settings::load(&state.pool).await;
     let page = Post {
-        id: 0,
         title: title.to_string(),
-        slug: String::new(),
-        content: String::new(),
-        cover_image: None,
-        cover_width: None,
-        cover_height: None,
-        cover_small: None,
-        cover_thumb: None,
-        views: 0,
-        created_at: String::new(),
         status: "published".to_string(),
-        published_at: String::new(),
         is_page: true,
-        author_id: None,
-        author_name: None,
-        author_slug: None,
-        version: 0,
-        trashed_at: None,
-        reading_time: 0,
-        tags: Vec::new(),
-        categories: Vec::new(),
-        url: String::new(),
-        author_url: None,
+        ..Post::default()
     };
     let mut context = base_context(state, &site).await;
     // Personal links: search engines and the owner's code stay away.

@@ -33,7 +33,20 @@
             <div class="row-meta">
                 <span>{{ comment.date }}</span>
                 <span>{{ me.tv("on {post}", comment.post_link)|safe }}</span>
+                {% if let Some(name) = comment.reply_to %}<span>{{ me.tv("Reply to {name}", name) }}</span>{% endif %}
             </div>
+            {% if active_filter != "spam" %}
+            <details class="reply">
+                <summary>{% if active_filter == "pending" %}{{ me.t("Approve and reply") }}{% else %}{{ me.t("Reply") }}{% endif %}</summary>
+                <form hx-post="/admin/comments/{{ comment.id }}/reply" hx-target="find .form-status" hx-swap="innerHTML">
+                    <textarea name="content" class="form-control" rows="3" maxlength="5000" required
+                        aria-label="{{ me.tv("Your reply to {name}", comment.author) }}"></textarea>
+                    <p class="form-hint" style="margin: 0.35rem 0 0.6rem">{{ me.tv("Shown on your site right away, as {name}.", me.display_name()) }}</p>
+                    <div class="form-status"></div>
+                    <button type="submit" class="btn btn-primary btn-sm">{{ me.t("Reply") }}</button>
+                </form>
+            </details>
+            {% endif %}
         </div>
         <div class="row-actions">
             {% if active_filter != "approved" %}

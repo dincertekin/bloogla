@@ -15,6 +15,8 @@
             {% endif %}
             <p class="byline">
                 <time class="dt-published" datetime="{{ post.published_at }}">{{ post.created_at }}</time>
+                {% if post.updated_on %}
+                <time class="dt-updated" datetime="{{ post.updated_at }}">{{ t.updated_date | replace(from="{date}", to=post.updated_on) }}</time>{% endif %}
                 <span>{{ t.n_min_read | replace(from="{n}", to=post.reading_time ~ "") }}</span>
                 {% if show_views and post.views > 0 %}
                 <span>{% if post.views == 1 %}{{ t.n1_view }}{% else %}{{ t.n_views | replace(from="{n}", to=post.views ~ "") }}{% endif %}</span>
@@ -24,7 +26,7 @@
     </header>
 
     {% if post.cover_image %}
-    <img src="{{ post.cover_image }}" alt="" class="article-cover" decoding="sync" fetchpriority="high"
+    <img src="{{ post.cover_image }}" alt="{{ post.cover_alt }}" class="article-cover" decoding="sync" fetchpriority="high"
         {% if post.cover_width %}width="{{ post.cover_width }}" height="{{ post.cover_height }}"{% endif %}
         {% if post.cover_small %}srcset="{{ post.cover_small }} 800w, {{ post.cover_image }} {{ post.cover_width }}w" sizes="(max-width: 1000px) calc(100vw - 2.5rem), 960px"{% endif %} />
     {% endif %}
@@ -42,6 +44,7 @@
     {% endif %}
 
     {% include "templates/post_nav.html" %}
+    {% include "templates/related_posts.html" %}
 
     {{ subscribe_form | safe }}
     {% if comments_enabled %}

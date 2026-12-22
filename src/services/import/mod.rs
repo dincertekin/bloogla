@@ -10,7 +10,7 @@ pub mod images;
 pub mod wordpress;
 
 use crate::app::state::AppState;
-use crate::content::text::{slugify, url_decode};
+use crate::content::text::{short_summary, slugify, url_decode};
 use crate::db::comments::{self, NewComment};
 use crate::db::posts::{self, ImportedPost};
 use crate::db::{categories, tags, users};
@@ -518,8 +518,12 @@ async fn run(
     if bring_comments {
         progress(|p| p.step = Step::Comments);
         for post in &imported {
+            // Replies find the comment they answer by its WordPress id.
+            let mut ids_here = HashMap::new();
             for comment in post.item.comments.iter().filter(|c| brings(c)) {
-                if insert_comment(state, post.id, comment).await {
+                let parent = ids_here.get(&comment.parent_id).copied();
+                if let Some(id) = insert_comment(state, post.id, parent, comment).await {
+                    ids_here.insert(comment.wordpress_id, id);
                     report.comments += 1;
                 }
             }
@@ -552,6 +556,7 @@ async fn insert_post(
         item.title.trim().to_string()
     };
     let content = wordpress::without_block_markers(&item.content);
+    let summary = short_summary(&crate::content::markdown::to_plain_text(&item.excerpt));
     let new_post = ImportedPost {
         title: &title,
         slug,
@@ -561,6 +566,7 @@ async fn insert_post(
         published_at: &publish_date(item),
         is_page: item.kind == "page",
         author_id,
+        summary: &summary,
     };
     let id = posts::add_imported(&state.pool, &new_post).await?;
 
@@ -593,7 +599,13 @@ fn publish_date(item: &Item) -> String {
         .unwrap_or_else(|| chrono::Utc::now().format("%Y-%m-%d %H:%M:%S").to_string())
 }
 
-async fn insert_comment(state: &AppState, post_id: i64, comment: &wordpress::Comment) -> bool {
+/// Save a comment (an answer to `parent_id`, if given). Gives back its new id.
+async fn insert_comment(
+    state: &AppState,
+    post_id: i64,
+    parent_id: Option<i64>,
+    comment: &wordpress::Comment,
+) -> Option<i64> {
     let author = if comment.author.trim().is_empty() {
         "Anonymous"
     } else {
@@ -610,10 +622,11 @@ async fn insert_comment(state: &AppState, post_id: i64, comment: &wordpress::Com
             content: comment.content.trim(),
             status: "approved",
             created_at: Some(date.format("%Y-%m-%d %H:%M:%S").to_string()),
+            parent_id,
         },
     )
     .await;
-    saved.is_ok()
+    saved.ok()
 }
 
 /// Copy every image the imported posts show from the old site into Media,

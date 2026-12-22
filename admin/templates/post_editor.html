@@ -126,6 +126,48 @@
                         value="{{ published_at_input }}" />
                     <span class="form-hint">{{ me.tv("In your site's time zone ({zone}). Leave empty to use the current time.", timezone) }}</span>
                 </div>
+                {% if !authors.is_empty() %}
+                <div class="form-group">
+                    <label for="author_id">{{ me.t("Author") }}</label>
+                    <select id="author_id" name="author_id" class="form-control">
+                        {% if post.author_id.is_none() %}<option value="" selected></option>{% endif %}
+                        {% for (id, name) in authors %}
+                        <option value="{{ id }}" {% if post.author_id.as_ref() == Some(id) %}selected{% endif %}>{{ name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                {% endif %}
+                <!-- Once readers can see it (refreshed after saving). -->
+                <div id="mark-updated" data-live>
+                {% if can_mark_updated %}
+                <label class="check-row" style="margin-bottom: 1rem">
+                    <input type="checkbox" name="mark_updated" value="1" />
+                    <span>
+                        {{ me.t("Mark as updated") }}
+                        <small>{{ me.t("Shows readers and search engines that you changed it today. Small fixes, like a typo, don't need it.") }}</small>
+                    </span>
+                </label>
+                {% if let Some(day) = updated_on %}
+                <label class="check-row" style="margin-bottom: 1rem">
+                    <input type="checkbox" name="remove_updated" value="1" />
+                    <span>
+                        {{ me.t("Remove the updated date") }}
+                        <small>{{ me.tv("Now it says: Updated {date}", day) }}</small>
+                    </span>
+                </label>
+                {% endif %}
+                {% endif %}
+                </div>
+                {% if let Some(ticked) = pinned %}
+                <label class="check-row" style="margin-bottom: 1rem">
+                    <input type="hidden" name="pin_choice" value="1" />
+                    <input type="checkbox" name="pinned" value="1" {% if ticked %}checked{% endif %} />
+                    <span>
+                        {{ me.t("Pin to the top") }}
+                        <small>{{ me.t("Shown first among your posts. Pinning another post replaces this one.") }}</small>
+                    </span>
+                </label>
+                {% endif %}
                 <!-- Gone once the post is public or sent (refreshed after saving). -->
                 <div id="email-subscribers" data-live>
                 {% if let Some(ticked) = email_subscribers %}
@@ -144,6 +186,13 @@
             </section>
 
             <section class="card panel">
+                <h2 class="panel-title" id="summary-title">{{ me.t("Summary") }}</h2>
+                <textarea name="summary" class="form-control" rows="3" maxlength="300" aria-labelledby="summary-title"
+                    aria-describedby="summary-hint">{{ post.summary }}</textarea>
+                <p class="form-hint" id="summary-hint" style="margin-top: 0.4rem">{{ me.t("A sentence or two for lists, search results and shared links. Leave it empty to use the beginning of the text.") }}</p>
+            </section>
+
+            <section class="card panel">
                 <h2 class="panel-title">{{ me.t("Cover image") }}</h2>
                 <img id="cover-preview" class="cover-preview" alt=""
                     src="{% if let Some(cover) = post.cover_image %}{{ cover }}{% endif %}"
@@ -155,6 +204,11 @@
                     <button type="button" class="btn btn-secondary btn-sm" data-picker="cover">{{ me.t("Choose") }}</button>
                     <button type="button" class="btn btn-ghost btn-sm" id="cover-remove"
                         {% if post.cover_image.is_none() %}hidden{% endif %}>{{ me.t("Remove") }}</button>
+                </div>
+                <div id="cover-description" data-live>
+                {% if cover_needs_description %}
+                <p class="form-hint" style="margin-top: 0.6rem">{{ me.tv("This picture has no description, so people who use a screen reader won't know what it shows. Describe it in {media}.", me.link("/admin/media", "Media"))|safe }}</p>
+                {% endif %}
                 </div>
                 <input type="hidden" id="cover_image" name="cover_image"
                     value="{% if let Some(cover) = post.cover_image %}{{ cover }}{% endif %}" />

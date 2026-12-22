@@ -199,6 +199,14 @@ fn admin_routes(state: &AppState) -> Result<Router<AppState>, String> {
             "/admin/settings/subscribers",
             post(admin::subscribers::save_settings),
         )
+        .route("/admin/subscribers.csv", get(admin::subscribers::export))
+        .route(
+            "/admin/subscribers/import",
+            // A little more than the file, for the form around it.
+            post(admin::subscribers::import).layer(DefaultBodyLimit::max(
+                crate::services::subscriber_list::MAX_FILE_BYTES as usize + 64 * 1024,
+            )),
+        )
         .route(
             "/admin/subscribers/{id}",
             delete(admin::subscribers::delete),
@@ -261,6 +269,7 @@ fn admin_routes(state: &AppState) -> Result<Router<AppState>, String> {
         .route("/admin/messages", get(admin::messages::page))
         .route("/admin/messages/{id}", delete(admin::messages::delete))
         .route("/admin/comments/{id}", delete(admin::comments::delete))
+        .route("/admin/comments/{id}/reply", post(admin::comments::reply))
         .route(
             "/admin/comments/{id}/{action}",
             post(admin::comments::set_status),

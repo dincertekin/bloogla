@@ -2,24 +2,30 @@
 //! list of people who subscribed. Admins only. The form under posts is in
 //! `handlers/site/subscribe.rs`, sending in `services/subscriptions.rs`.
 
-use super::alert;
+use super::{alert, UploadProblem};
 use crate::app::models::CurrentUser;
 use crate::app::security::log_event;
 use crate::app::state::AppState;
 use crate::content::text::display_date;
 use crate::db::{settings, subscribers};
+use crate::services::subscriber_list;
 
-use axum::extract::{Extension, Path, State};
-use axum::http::StatusCode;
+use axum::extract::{Extension, Multipart, Path, State};
+use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum_extra::extract::Form;
 use serde::Deserialize;
+
+/// People shown in the list; the rest are in the download.
+const SHOWN: usize = 500;
 
 /// What the Subscribers tab shows.
 pub struct SubscribersCard {
     pub on: bool,
     /// Email is set up (subscriptions need it).
     pub email_ready: bool,
+    /// Everyone who confirmed, and the newest of them.
+    pub total: i64,
     pub rows: Vec<SubscriberRow>,
 }
 
@@ -33,9 +39,11 @@ pub struct SubscriberRow {
 
 impl SubscribersCard {
     pub async fn load(state: &AppState, site: &settings::Settings, me: &CurrentUser) -> Self {
-        let rows = subscribers::confirmed(&state.pool)
-            .await
+        let everyone = subscribers::confirmed(&state.pool).await;
+        let total = everyone.len() as i64;
+        let rows = everyone
             .into_iter()
+            .take(SHOWN)
             .map(|subscriber| SubscriberRow {
                 id: subscriber.id,
                 since: display_date(me.lang, site.timezone, &subscriber.confirmed_at),
@@ -45,8 +53,14 @@ impl SubscribersCard {
         SubscribersCard {
             on: site.subscriptions_on,
             email_ready: crate::services::email::smtp_settings(state).await.is_some(),
+            total,
             rows,
         }
+    }
+
+    /// Whether some people aren't in the list for lack of room.
+    pub fn is_cut(&self) -> bool {
+        self.total > self.rows.len() as i64
     }
 }
 
@@ -86,6 +100,90 @@ pub async fn save_settings(
                 "error",
                 "Couldn't save your changes. Please try again.",
             )
+        }
+    }
+}
+
+/// GET /admin/subscribers.csv -> Everyone who confirmed, as a file.
+pub async fn export(
+    State(state): State<AppState>,
+    Extension(me): Extension<CurrentUser>,
+) -> Response {
+    let everyone = subscribers::confirmed(&state.pool).await;
+    let rows = everyone
+        .iter()
+        .map(|person| (person.email.as_str(), person.confirmed_at.as_str()));
+    let csv = subscriber_list::write(rows);
+    log_event("subscribers_exported", &[("user", &me.email)]);
+    (
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"subscribers.csv\"",
+            ),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        csv,
+    )
+        .into_response()
+}
+
+/// POST /admin/subscribers/import -> Add the addresses in a file.
+pub async fn import(
+    State(state): State<AppState>,
+    Extension(me): Extension<CurrentUser>,
+    multipart: Multipart,
+) -> Response {
+    let refuse = |message: &str| {
+        let answer = alert(me.lang, "error", message);
+        (StatusCode::UNPROCESSABLE_ENTITY, answer).into_response()
+    };
+    let name = format!("subscribers-{}.csv", crate::app::security::random_hex(8));
+    let file = state.config.folder.join("data").join(name);
+    let received =
+        super::save_upload(multipart, "file", &file, subscriber_list::MAX_FILE_BYTES).await;
+    let contents = tokio::fs::read(&file).await.unwrap_or_default();
+    let _ = tokio::fs::remove_file(&file).await;
+    match received {
+        Ok(()) => {}
+        Err(UploadProblem::TooLarge) => {
+            return refuse("The file is too large (the limit is 10 MB).")
+        }
+        Err(UploadProblem::NoSpace) => {
+            return refuse("There isn't enough free disk space on the server to read this file.")
+        }
+        Err(UploadProblem::Interrupted | UploadProblem::Missing) => {
+            return refuse("The upload didn't finish. Please try again.")
+        }
+    }
+
+    let emails = subscriber_list::read(&String::from_utf8_lossy(&contents));
+    if emails.is_empty() {
+        return refuse("No email addresses were found in this file. Choose a .csv file, or a text file with one address on each line.");
+    }
+    match subscribers::import(&state.pool, &emails).await {
+        Ok(added) => {
+            let count = added.to_string();
+            log_event(
+                "subscribers_imported",
+                &[("user", &me.email), ("added", &count)],
+            );
+            let message = me.count(
+                added as i64,
+                "{n} new subscriber added.",
+                "{n} new subscribers added.",
+            );
+            // The page is loaded again, to show them in the list.
+            (
+                [("HX-Trigger", "reload-page")],
+                alert(me.lang, "success", &message),
+            )
+                .into_response()
+        }
+        Err(e) => {
+            tracing::error!("Failed to import subscribers: {e}");
+            refuse("Couldn't save your changes. Please try again.")
         }
     }
 }

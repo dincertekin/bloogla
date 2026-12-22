@@ -78,6 +78,8 @@ pub struct Settings {
     /// The page shown at `/` instead of the latest posts (its id), which
     /// then move to `/blog`. `None`: the latest posts.
     pub home_page: Option<i64>,
+    /// The post kept first in the list of posts (a box in the editor).
+    pub pinned_post: Option<i64>,
     pub posts_per_page: i64,
     /// One `Label | URL` per line.
     pub nav_menu: String,
@@ -154,6 +156,7 @@ impl Settings {
             checklist_hidden: flag("checklist_hidden", false),
 
             home_page: text("home_page", "").parse().ok().filter(|id| *id > 0),
+            pinned_post: text("pinned_post", "").parse().ok(),
             posts_per_page: text("posts_per_page", "10")
                 .parse()
                 .unwrap_or(10)

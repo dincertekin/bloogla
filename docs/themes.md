@@ -82,14 +82,23 @@ with their name. Both were added in Bloogla 1.6.
 **A post or page:** `post` and `content_html` (the text, as HTML). `post`
 includes `title`, `url`, `created_at` (the date, ready to show),
 `reading_time`, `tags`, `categories` (since 1.5), `views`, `author_name`,
-`author_url` (their page, since 1.6; empty when there's none) and the cover: `cover_image`,
+`author_url` (their page, since 1.6; empty when there's none) and the cover:
+`cover_image`, `cover_alt` (what it shows, for its `alt`; since 1.6),
 `cover_width`, `cover_height`, and `cover_small` and `cover_thumb` (800 and
 400 pixels wide, for `srcset`).
 
+Since 1.6 a post also has `updated_on` (the day it was updated, ready to
+show, with `updated_at` for `<time datetime>`; both empty unless its writer
+marked it) and `summary` (plain text, empty when nobody wrote one). In lists,
+`post.content` is the summary, or else the beginning of the text.
+
 **Posts only:** `previous_post` and `next_post` (each with `title` and `url`,
-empty at the ends), and with comments on: `comments_enabled`, `comments`,
+empty at the ends), `related_posts` (up to three with the same categories and
+tags, each with `title` and `url`; since 1.6), and with comments on: `comments_enabled`, `comments`,
 `comment_action` and `comment_notice` (see `comments.html` in
-[Shared parts](#shared-parts)).
+[Shared parts](#shared-parts)). Each comment is followed by its replies,
+which have the name they answer in `reply_to` (since 1.6). To let readers
+reply with your own `comments.html`, send the comment's `id` as `parent_id`.
 
 **Email subscriptions:** put `{{ subscribe_form | safe }}` at the end of a
 post, before the comments. It's the "Get new posts by email" form when the
@@ -187,7 +196,8 @@ gets `args` (values) and `params` (`key=value` pairs). Default's
 ## Shared parts
 
 A few parts are built into Bloogla, so every theme can use them without its
-own copy: `templates/comments.html`, `templates/pagination.html`,
+own copy: `templates/comments.html`, `templates/related_posts.html`,
+`templates/pagination.html`,
 `templates/colors.html`, `templates/scheme_button.html`, and
 `static/js/comments.js`, `scheme.js`, `code.js` and `prism.js` (code
 highlighting). Include or link them as if they were in your theme:

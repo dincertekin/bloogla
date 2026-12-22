@@ -176,6 +176,10 @@
             form.dataset.postId = saved.dataset.postId;
             versionField.value = saved.querySelector("[name=version]").value;
             slugInput.value = saved.querySelector("[name=slug]").value;
+            // Once published, its date stays: an empty field would mean "now"
+            // again at the next save.
+            const dateField = form.querySelector("[name=published_at]");
+            dateField.value = saved.querySelector("[name=published_at]").value;
             showAddress();
             address.searchParams.delete("saved");
             history.replaceState(null, "", address.pathname + address.search);

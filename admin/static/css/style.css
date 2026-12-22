@@ -1490,6 +1490,22 @@ label.tag-chip:has(input:checked) {
     color: inherit;
 }
 
+/* Answering a comment, under it in the list. */
+.reply {
+    margin-top: 0.6rem;
+    font-size: 0.85rem;
+}
+
+.reply summary {
+    width: fit-content;
+    cursor: pointer;
+    font-weight: 600;
+}
+
+.reply form {
+    margin-top: 0.6rem;
+}
+
 .check-row {
     display: flex;
     align-items: flex-start;

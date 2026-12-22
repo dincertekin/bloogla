@@ -3,7 +3,6 @@
 
 use crate::app::models::Post;
 use crate::app::state::AppState;
-use crate::content::markdown::excerpt;
 use crate::content::text::{escape_html, to_iso8601, to_rfc2822, url_encode};
 use crate::db::{categories, posts, settings, tags, users};
 use crate::handlers::site::not_found;
@@ -108,7 +107,7 @@ async fn feed(
     for post in posts {
         let item_title = escape_html(&post.title);
         let link = escape_html(&format!("{base_url}{}", post_path(&post.slug, false)));
-        let summary = escape_html(&excerpt(&post.content, 300));
+        let summary = escape_html(&post.summary_or_beginning(300));
         let pub_date = escape_html(&to_rfc2822(&post.published_at));
         // Feed readers show the whole post; root-relative links must become absolute.
         let mut html = crate::content::absolute_links(
@@ -153,6 +152,7 @@ async fn feed(
 /// GET /sitemap.xml -> Every public post and page, for search engines.
 pub async fn sitemap(State(state): State<AppState>) -> Response {
     let rows = posts::for_sitemap(&state.pool).await;
+    let updated = posts::updated_dates(&state.pool).await;
 
     let base_url = &state.config.base_url;
     let mut urls = format!(
@@ -180,7 +180,8 @@ pub async fn sitemap(State(state): State<AppState>) -> Response {
             continue;
         }
         let loc = escape_html(&format!("{base_url}{}", post_path(&slug, is_page)));
-        let lastmod = published_at.get(..10).unwrap_or_default();
+        let changed_at = updated.get(&id).unwrap_or(&published_at).max(&published_at);
+        let lastmod = changed_at.get(..10).unwrap_or_default();
         urls.push_str(&format!(
             r#"<url>
                 <loc>{loc}</loc>

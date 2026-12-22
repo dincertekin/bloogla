@@ -15,6 +15,8 @@ pub struct Comment {
     pub author_email: String,
     pub content: String,
     pub created_at: String,
+    /// The comment this one answers.
+    pub parent_id: Option<i64>,
 }
 
 /// A comment in the moderation queue, with the post it's on.
@@ -27,6 +29,8 @@ pub struct QueuedComment {
     pub created_at: String,
     pub post_title: String,
     pub slug: String,
+    /// The name on the comment this one answers.
+    pub reply_to: Option<String>,
 }
 
 /// A comment about to be saved.
@@ -39,6 +43,8 @@ pub struct NewComment<'a> {
     pub status: &'a str,
     /// When it was written; `None` means now. Imports keep the old date.
     pub created_at: Option<String>,
+    /// The comment it answers, if any.
+    pub parent_id: Option<i64>,
 }
 
 // Comments on posts in the trash aren't listed, so they aren't counted either.
@@ -75,7 +81,8 @@ pub async fn queue(pool: &SqlitePool, status: &str) -> Vec<QueuedComment> {
     or_log(
         sqlx::query_as(
             "SELECT c.id, c.author_name, c.author_email, c.content, c.created_at,
-                    p.title AS post_title, p.slug
+                    p.title AS post_title, p.slug,
+                    (SELECT author_name FROM comments WHERE id = c.parent_id) AS reply_to
              FROM comments c JOIN posts p ON p.id = c.post_id
              WHERE c.status = ? AND p.trashed_at IS NULL ORDER BY c.id DESC LIMIT 200",
         )
@@ -90,7 +97,7 @@ pub async fn queue(pool: &SqlitePool, status: &str) -> Vec<QueuedComment> {
 pub async fn approved_on(pool: &SqlitePool, post_id: i64) -> Vec<Comment> {
     or_log(
         sqlx::query_as(
-            "SELECT id, post_id, author_name, author_email, content, created_at FROM comments
+            "SELECT id, post_id, author_name, author_email, content, created_at, parent_id FROM comments
              WHERE post_id = ? AND status = 'approved' ORDER BY id",
         )
         .bind(post_id)
@@ -104,7 +111,7 @@ pub async fn approved_on(pool: &SqlitePool, post_id: i64) -> Vec<Comment> {
 pub async fn all_approved(pool: &SqlitePool) -> Vec<Comment> {
     or_log(
         sqlx::query_as(
-            "SELECT id, post_id, author_name, author_email, content, created_at FROM comments
+            "SELECT id, post_id, author_name, author_email, content, created_at, parent_id FROM comments
              WHERE status = 'approved' ORDER BY created_at",
         )
         .fetch_all(pool)
@@ -116,8 +123,9 @@ pub async fn all_approved(pool: &SqlitePool) -> Vec<Comment> {
 /// Save a comment and return its id.
 pub async fn add(pool: &SqlitePool, comment: &NewComment<'_>) -> Result<i64, sqlx::Error> {
     let result = sqlx::query(
-        "INSERT INTO comments (post_id, author_name, author_email, content, status, created_at)
-         VALUES (?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))",
+        "INSERT INTO comments (post_id, author_name, author_email, content, status, created_at,
+                               parent_id)
+         VALUES (?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), ?)",
     )
     .bind(comment.post_id)
     .bind(comment.author_name)
@@ -125,9 +133,54 @@ pub async fn add(pool: &SqlitePool, comment: &NewComment<'_>) -> Result<i64, sql
     .bind(comment.content)
     .bind(comment.status)
     .bind(&comment.created_at)
+    .bind(comment.parent_id)
     .execute(pool)
     .await?;
     Ok(result.last_insert_rowid())
+}
+
+/// Whether `id` is an approved comment on this post (one readers can answer).
+pub async fn is_approved_on(pool: &SqlitePool, id: i64, post_id: i64) -> bool {
+    or_log(
+        sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM comments
+                           WHERE id = ? AND post_id = ? AND status = 'approved')",
+        )
+        .bind(id)
+        .bind(post_id)
+        .fetch_one(pool)
+        .await,
+        "find comment",
+    )
+}
+
+/// Answer a comment from the admin: the reply shows right away, and so does
+/// the comment it answers. `false` when there is no such comment.
+pub async fn reply(
+    pool: &SqlitePool,
+    id: i64,
+    author_name: &str,
+    content: &str,
+) -> Result<bool, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let approved = sqlx::query("UPDATE comments SET status = 'approved' WHERE id = ?")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    if approved.rows_affected() == 0 {
+        return Ok(false);
+    }
+    sqlx::query(
+        "INSERT INTO comments (post_id, author_name, content, status, parent_id)
+         SELECT post_id, ?, ?, 'approved', id FROM comments WHERE id = ?",
+    )
+    .bind(author_name)
+    .bind(content)
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(true)
 }
 
 /// Move a comment to `pending`, `approved` or `spam`. `false` when there is

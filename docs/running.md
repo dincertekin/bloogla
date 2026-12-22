@@ -8,6 +8,7 @@ How to run Bloogla, update it and keep your site safe.
 - [Commands](#commands)
 - [Updating](#updating)
 - [Backups](#backups)
+- [Posts: summary, updates and pinning](#posts-summary-updates-and-pinning)
 - [Moving from WordPress](#moving-from-wordpress-and-exporting)
 
 Bloogla keeps everything in the folder it starts from: `data/` (database and
@@ -220,8 +221,34 @@ in **Settings → Subscribers**.
 Some email providers send only a few hundred emails a day; ask yours if you
 expect many subscribers.
 
+**Moving a list:** in **Settings → Subscribers**, add people from a `.csv`
+file (from Mailchimp, Substack, Ghost or a spreadsheet) or a text file with
+one address on each line. They aren't asked to confirm again, so add only
+people who agreed to get your emails, and leave out anyone who unsubscribed.
+**Download the list** saves everyone as a `.csv`.
+
 Each tag also has its own feed, for readers who follow one topic:
 `/tag/recipes/rss.xml`.
+
+## Posts: summary, updates and pinning
+
+All of these are beside the text in the editor.
+
+- **Summary:** a sentence or two for lists, search results, shared links and
+  subscriber emails. Without one, Bloogla uses the beginning of the text.
+- **Author:** admins and editors can choose who wrote a post, once the site
+  has more than one person.
+- **Mark as updated:** shows readers and search engines that you changed a
+  published post today. Leave it off for small fixes, like a typo.
+- **Pin to the top:** keeps a post first in your list of posts. One post can
+  be pinned at a time.
+
+A cover picture's description, for people who use a screen reader, is the one
+you give it in **Media**. **Related posts** appear under a post by themselves
+when others share its categories or tags.
+
+Answer readers in **Comments**, with **Reply**. Readers can reply to each
+other under the post too.
 
 ## Author pages
 

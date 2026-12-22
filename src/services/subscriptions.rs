@@ -7,7 +7,6 @@
 //! once at most.
 
 use crate::app::state::AppState;
-use crate::content::markdown::excerpt;
 use crate::content::text::escape_html;
 use crate::db::{posts, settings, subscribers};
 use crate::server::routes::post_path;
@@ -97,7 +96,7 @@ pub async fn send_due_posts(state: &AppState) {
         );
         let lang = site.language;
         let link = format!("{}{}", state.config.base_url, post_path(&post.slug, false));
-        let summary = excerpt(&post.content, EXCERPT_CHARS);
+        let summary = post.summary_or_beginning(EXCERPT_CHARS);
         let read = lang.t("Read the post");
         let why = lang.tv(
             "You get this because you subscribed to {site}.",

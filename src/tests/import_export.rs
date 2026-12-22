@@ -9,6 +9,7 @@ fn export_file() -> String {
     format!(
         r#"<?xml version="1.0" encoding="UTF-8" ?>
 <rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/"
+    xmlns:excerpt="http://wordpress.org/export/1.2/excerpt/"
     xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:wp="http://wordpress.org/export/1.2/">
 <channel>
     <title>Ayşe's Kitchen</title>
@@ -23,13 +24,15 @@ fn export_file() -> String {
         <dc:creator>owner</dc:creator>
         <content:encoded><![CDATA[<!-- wp:paragraph --><p>Bake it.</p><!-- /wp:paragraph -->
 <img src="http://127.0.0.1:9/wp-content/uploads/2024/05/cake-300x200.jpg" srcset="http://127.0.0.1:9/wp-content/uploads/2024/05/cake-300x200.jpg 300w" alt="Cake">]]></content:encoded>
+        <excerpt:encoded><![CDATA[<b>Gran's</b> cake]]></excerpt:encoded>
         <wp:post_id>12</wp:post_id>
         <wp:post_date_gmt>2024-05-01 09:30:00</wp:post_date_gmt>
         <wp:post_name>lemon-cake</wp:post_name>
         <wp:status>publish</wp:status>
         <wp:post_type>post</wp:post_type>
         <category domain="category" nicename="desserts"><![CDATA[Desserts]]></category>
-        <wp:comment><wp:comment_author>Reader</wp:comment_author><wp:comment_date_gmt>2024-05-02 10:00:00</wp:comment_date_gmt><wp:comment_content>Lovely!</wp:comment_content><wp:comment_approved>1</wp:comment_approved><wp:comment_type>comment</wp:comment_type></wp:comment>
+        <wp:comment><wp:comment_id>7</wp:comment_id><wp:comment_author>Reader</wp:comment_author><wp:comment_date_gmt>2024-05-02 10:00:00</wp:comment_date_gmt><wp:comment_content>Lovely!</wp:comment_content><wp:comment_approved>1</wp:comment_approved><wp:comment_type>comment</wp:comment_type></wp:comment>
+        <wp:comment><wp:comment_id>8</wp:comment_id><wp:comment_author>Ayşe</wp:comment_author><wp:comment_content>Thanks!</wp:comment_content><wp:comment_approved>1</wp:comment_approved><wp:comment_parent>7</wp:comment_parent></wp:comment>
         <wp:comment><wp:comment_author>Spammer</wp:comment_author><wp:comment_content>Buy now</wp:comment_content><wp:comment_approved>spam</wp:comment_approved></wp:comment>
         <wp:comment><wp:comment_author>Other blog</wp:comment_author><wp:comment_content>Linked</wp:comment_content><wp:comment_approved>1</wp:comment_approved><wp:comment_type>pingback</wp:comment_type></wp:comment>
     </item>
@@ -147,7 +150,7 @@ async fn a_wordpress_site_comes_in_with_its_addresses() {
     assert!(checked.contains("This file is from Ayşe"), "{checked}");
     assert!(checked.contains("2 posts"), "{checked}");
     assert!(checked.contains("1 page"));
-    assert!(checked.contains("1 comment"));
+    assert!(checked.contains("2 comments"));
     assert!(checked.contains("1 image"));
     // The owner is found by email; Mehmet isn't on this site.
     assert!(checked.contains("Found"));
@@ -222,7 +225,21 @@ async fn a_wordpress_site_comes_in_with_its_addresses() {
         1
     );
     assert_eq!(count(&site, "SELECT COUNT(*) FROM tags").await, 0);
-    assert_eq!(count(&site, "SELECT COUNT(*) FROM comments").await, 1);
+    assert_eq!(count(&site, "SELECT COUNT(*) FROM comments").await, 2);
+    // The answer still belongs to the comment it answers.
+    let answers: String = sqlx::query_scalar(
+        "SELECT p.author_name FROM comments c JOIN comments p ON p.id = c.parent_id",
+    )
+    .fetch_one(&site.pool)
+    .await
+    .unwrap();
+    assert_eq!(answers, "Reader");
+    // WordPress's excerpt becomes the summary, as plain text.
+    let summary: String = sqlx::query_scalar("SELECT summary FROM posts WHERE slug = 'lemon-cake'")
+        .fetch_one(&site.pool)
+        .await
+        .unwrap();
+    assert_eq!(summary, "Gran's cake");
 
     // A backup was saved first.
     let backups = std::fs::read_dir(site.folder.join("data/backups")).unwrap();

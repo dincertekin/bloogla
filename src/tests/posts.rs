@@ -889,3 +889,23 @@ async fn a_title_with_line_breaks_becomes_one_line() {
         .unwrap();
     assert_eq!(title, "A long title");
 }
+
+#[tokio::test]
+async fn a_draft_opened_again_is_published_with_todays_date() {
+    let mut site = TestSite::with_owner().await;
+    site.publish("Slow story", "draft").await;
+    sqlx::query("UPDATE posts SET published_at = '2026-01-05 10:00:00'")
+        .execute(&site.pool)
+        .await
+        .unwrap();
+    // The day it was first saved isn't offered as its publish date...
+    let editor = site.get("/admin/posts/1/edit").await.body;
+    assert!(!editor.contains("2026-01-05T"), "{editor}");
+    // ...but a published post keeps its own.
+    sqlx::query("UPDATE posts SET status = 'published'")
+        .execute(&site.pool)
+        .await
+        .unwrap();
+    let editor = site.get("/admin/posts/1/edit").await.body;
+    assert!(editor.contains(r#"value="2026-01-05T10:00""#));
+}

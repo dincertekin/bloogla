@@ -4,7 +4,6 @@
 use super::{analytics, base_context, noindex_head, not_found, page_head, seo_head};
 use crate::app::models::{Pagination, Post};
 use crate::app::state::AppState;
-use crate::content::markdown::excerpt;
 use crate::content::seo::{SeoKind, SeoMeta};
 use crate::content::text::{
     display_date, escape_html, local_date, reading_time, url_decode, url_encode,
@@ -25,6 +24,9 @@ use tower_sessions::Session;
 /// Characters of plain text in listing excerpts and meta descriptions.
 const EXCERPT_CHARS: usize = 180;
 const META_DESCRIPTION_CHARS: usize = 160;
+
+/// Related posts shown under a post.
+const RELATED_POSTS: usize = 3;
 
 #[derive(Deserialize)]
 pub struct ListingQuery {
@@ -101,7 +103,7 @@ async fn latest_posts(
     address: &str,
     page: Option<i64>,
 ) -> Response {
-    let Some((posts, pagination)) =
+    let Some((mut posts, pagination)) =
         fetch_listing(state, site, LISTED_POST_FILTER, "", &[], page, |p| {
             with_page(address, p)
         })
@@ -109,6 +111,10 @@ async fn latest_posts(
     else {
         return not_found(state).await;
     };
+
+    if pagination.current == 1 {
+        pinned_first(state, site, &mut posts).await;
+    }
 
     let mut context = base_context(state, site).await;
     context.insert("posts", &posts);
@@ -137,6 +143,20 @@ async fn latest_posts(
     }
 
     themes::render(state, &["templates/index.html"], context, StatusCode::OK).await
+}
+
+/// Put the pinned post (if there is one, and it's public) before the others.
+/// It also stays where its date puts it, on a later page.
+async fn pinned_first(state: &AppState, site: &Settings, posts: &mut Vec<Post>) {
+    let Some(id) = site.pinned_post else { return };
+    if let Some(place) = posts.iter().position(|post| post.id == id) {
+        posts[..=place].rotate_right(1);
+        return;
+    }
+    let filter = format!("{LISTED_POST_FILTER} AND id = ?");
+    let mut pinned = posts::list_where(&state.pool, &filter, &[&id.to_string()], 1, 0).await;
+    as_cards(state, site, &mut pinned).await;
+    posts.splice(0..0, pinned);
 }
 
 /// The SEO tags for a list of posts at `address` (a tag, or a later page of
@@ -322,30 +342,12 @@ pub async fn archive(
     );
     // Themes without `archive.html` show it like any page.
     let page = Post {
-        id: 0,
         title: title.to_string(),
         slug: "archive".to_string(),
-        content: String::new(),
-        cover_image: None,
-        cover_width: None,
-        cover_height: None,
-        cover_small: None,
-        cover_thumb: None,
-        views: 0,
-        created_at: String::new(),
         status: "published".to_string(),
-        published_at: String::new(),
         is_page: true,
-        author_id: None,
-        author_name: None,
-        author_slug: None,
-        version: 0,
-        trashed_at: None,
-        reading_time: 0,
-        tags: Vec::new(),
-        categories: Vec::new(),
         url: "/archive".to_string(),
-        author_url: None,
+        ..Post::default()
     };
 
     let mut context = base_context(&state, &site).await;
@@ -641,7 +643,7 @@ async fn render_post(
         Some(post.id),
         notices.contact.as_deref(),
     );
-    let description = excerpt(&post.content, META_DESCRIPTION_CHARS);
+    let description = post.summary_or_beginning(META_DESCRIPTION_CHARS);
     post.reading_time = reading_time(&post.content);
     posts::load_tags_and_categories(&state.pool, std::slice::from_mut(&mut post)).await;
 
@@ -652,6 +654,7 @@ async fn render_post(
     };
     post.url = path.clone();
     post.author_url = post.author_slug.as_deref().map(author_path);
+    show_dates(&mut post, &site);
     let canonical_url = format!("{}{path}", state.config.base_url);
     let tag_names: Vec<&str> = post.tags.iter().map(|t| t.name.as_str()).collect();
     // A private draft link is a secret: the owner's code (analytics) would
@@ -669,6 +672,7 @@ async fn render_post(
             } else {
                 SeoKind::Post {
                     published_at: &post.published_at,
+                    updated_at: post.updated_at.as_deref(),
                     tags: tag_names,
                     author: post.author_name.as_deref(),
                     author_url: post.author_url.as_deref(),
@@ -678,9 +682,6 @@ async fn render_post(
         },
         !preview,
     );
-    // Themes show `created_at` as the post's date.
-    post.created_at = display_date(lang, site.timezone, &post.published_at);
-
     // Formulas are drawn by KaTeX, loaded only on pages that have one.
     let seo_head = if content_html.contains("data-math-style") {
         format!("{seo_head}\n{MATH_HEAD}")
@@ -698,6 +699,18 @@ async fn render_post(
     } else {
         posts::neighbours(&state.pool, &post).await
     };
+    // Related posts, without the two just above.
+    if !post.is_page {
+        let mut related = posts::related(&state.pool, &post, RELATED_POSTS as i64 + 2).await;
+        related.retain(|link| {
+            ![&previous_post, &next_post]
+                .into_iter()
+                .flatten()
+                .any(|shown| shown.url == link.url)
+        });
+        related.truncate(RELATED_POSTS);
+        context.insert("related_posts", &related);
+    }
     context.insert("previous_post", &previous_post);
     context.insert("next_post", &next_post);
 
@@ -811,11 +824,25 @@ async fn as_cards(state: &AppState, site: &Settings, posts: &mut [Post]) {
         post.url = post_path(&post.slug, post.is_page);
         post.author_url = post.author_slug.as_deref().map(author_path);
         post.reading_time = reading_time(&post.content);
-        post.created_at = display_date(site.language, site.timezone, &post.published_at);
+        show_dates(post, site);
         // Themes print the excerpt with `| safe`, so it must be escaped here.
-        post.content = escape_html(&excerpt(&post.content, EXCERPT_CHARS));
+        post.content = escape_html(&post.summary_or_beginning(EXCERPT_CHARS));
     }
     posts::load_tags_and_categories(&state.pool, posts).await;
+}
+
+/// Fill in the dates themes show: `created_at` is the day it was published,
+/// and `updated_on` the day it was updated, if it was after that.
+fn show_dates(post: &mut Post, site: &Settings) {
+    let (lang, tz) = (site.language, site.timezone);
+    post.created_at = display_date(lang, tz, &post.published_at);
+    // Older dates may be stored as `2026-10-01T12:00`.
+    let published_at = post.published_at.replace('T', " ");
+    post.updated_at = post.updated_at.take().filter(|date| *date > published_at);
+    post.updated_on = post
+        .updated_at
+        .as_deref()
+        .map(|date| display_date(lang, tz, date));
 }
 
 /// Add `page=N` to a URL, leaving it out for the first page.

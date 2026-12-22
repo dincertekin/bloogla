@@ -15,6 +15,7 @@ pub mod images;
 pub mod import;
 pub mod restore;
 pub mod storage;
+pub mod subscriber_list;
 pub mod subscriptions;
 pub mod themes;
 pub mod updates;

@@ -5,7 +5,7 @@
 {% block content %}
 <article class="single h-entry">
     {% if post.cover_image %}
-    <img src="{{ post.cover_image }}" alt="" class="single-cover" decoding="sync" fetchpriority="high"
+    <img src="{{ post.cover_image }}" alt="{{ post.cover_alt }}" class="single-cover" decoding="sync" fetchpriority="high"
         {% if post.cover_width %}width="{{ post.cover_width }}" height="{{ post.cover_height }}"{% endif %}
         {% if post.cover_small %}srcset="{{ post.cover_small }} 800w, {{ post.cover_image }} {{ post.cover_width }}w" sizes="(max-width: 760px) 100vw, 704px"{% endif %} />
     {% endif %}
@@ -14,6 +14,7 @@
         <span class="label">
             {% if post.categories %}<a class="p-category" href="/category/{{ post.categories[0].slug }}">{{ post.categories[0].name }}</a> &middot; {% elif post.tags %}<a class="p-category" href="/tag/{{ post.tags[0].slug }}">{{ post.tags[0].name }}</a> &middot; {% endif %}
             <time class="dt-published" datetime="{{ post.published_at }}">{{ post.created_at }}</time>
+            {% if post.updated_on %} &middot; <time class="dt-updated" datetime="{{ post.updated_at }}">{{ t.updated_date | replace(from="{date}", to=post.updated_on) }}</time>{% endif %}
             &middot; {{ t.n_min_read | replace(from="{n}", to=post.reading_time ~ "") }}
             {% if post.author_name %}
             {% set author_escaped = post.author_name | escape %}
@@ -29,6 +30,7 @@
     </div>
 
     {% include "templates/post_nav.html" %}
+    {% include "templates/related_posts.html" %}
 
     {{ subscribe_form | safe }}
     {% if comments_enabled %}

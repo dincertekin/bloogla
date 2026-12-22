@@ -98,6 +98,27 @@ pub async fn confirmed(pool: &SqlitePool) -> Vec<Subscriber> {
     )
 }
 
+/// Add people from another list, already confirmed. Gives back how many
+/// weren't subscribed yet. All are saved together, or none.
+pub async fn import(pool: &SqlitePool, emails: &[String]) -> Result<u64, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let mut added = 0;
+    for email in emails {
+        added += sqlx::query(
+            "INSERT INTO subscribers (email, token, confirmed_at) VALUES (?, ?, CURRENT_TIMESTAMP)
+             ON CONFLICT(email) DO UPDATE SET confirmed_at = CURRENT_TIMESTAMP
+             WHERE confirmed_at IS NULL",
+        )
+        .bind(email)
+        .bind(crate::app::security::random_hex(24))
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    }
+    tx.commit().await?;
+    Ok(added)
+}
+
 /// Addresses that never confirmed are forgotten after this many days.
 const PENDING_DAYS: i64 = 7;
 

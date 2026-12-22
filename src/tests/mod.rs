@@ -8,12 +8,14 @@
 //! - `accessibility`: keyboard and screen reader basics
 //! - `authors`: each writer's page
 //! - `badges`: numbers next to menu items, the new-version notice
+//! - `comment_replies`: answering comments
 //! - `demo`: the demo content `cargo run` adds
 //! - `dashboard`: moving and hiding the Dashboard's boxes
 //! - `media`: uploaded pictures and their smaller WebP copies
 //! - `page_cache`: pages kept in memory for visitors
 //! - `setup_and_login`: first-run setup, signing in and out, password reset
 //! - `posts`: writing posts and what visitors see, private draft links
+//! - `post_details`: summary, author, updated date, related and pinned posts
 //! - `redirects`: old addresses that lead to new ones
 //! - `restore`: restoring a backup .zip
 //! - `security`: CSRF, security headers, caching
@@ -29,6 +31,7 @@ mod account_changes;
 mod authors;
 mod badges;
 mod categories;
+mod comment_replies;
 mod contact;
 mod dashboard;
 #[cfg(debug_assertions)]
@@ -37,6 +40,7 @@ mod home_page;
 mod import_export;
 mod media;
 mod page_cache;
+mod post_details;
 mod posts;
 mod redirects;
 mod restore;

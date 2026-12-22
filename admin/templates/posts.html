@@ -94,6 +94,9 @@
             {% if row.is_home_page %}
             <span class="badge badge-home">{{ me.t("Home page") }}</span>
             {% endif %}
+            {% if row.is_pinned %}
+            <span class="badge badge-home">{{ me.t("Pinned") }}</span>
+            {% endif %}
 
             <div class="row-meta">
                 {% if row.days_in_trash.is_some() %}

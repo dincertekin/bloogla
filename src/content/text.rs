@@ -230,6 +230,19 @@ pub fn to_iso8601(raw_date: &str) -> String {
     format!("{}Z", raw_date.replacen(' ', "T", 1))
 }
 
+/// Text on one line, without line breaks or extra spaces.
+pub fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Characters kept of a post's summary (its field allows as many).
+const SUMMARY_CHARS: usize = 300;
+
+/// A post's summary as it's saved: one line, not too long.
+pub fn short_summary(text: &str) -> String {
+    one_line(text).chars().take(SUMMARY_CHARS).collect()
+}
+
 /// Whether `value` can be used as a picture's address: one on this site
 /// (from Media) or an `https://` one, without characters that could end the
 /// attribute or style it's put in.

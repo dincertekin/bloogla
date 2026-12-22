@@ -1,6 +1,6 @@
 //! Comment moderation: approve, mark as spam, or delete.
 
-use super::StatusFilter;
+use super::{alert, StatusFilter};
 use crate::app::models::CurrentUser;
 use crate::app::state::AppState;
 use crate::content::text::{display_datetime, escape_html};
@@ -13,6 +13,7 @@ use askama::Template;
 use axum::extract::{Extension, Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use axum_extra::extract::Form;
 use serde::Deserialize;
 
 /// A comment in the moderation queue.
@@ -25,6 +26,8 @@ pub struct CommentRow {
     pub date: String,
     /// Escaped link to the post's comments, for filling into sentences.
     pub post_link: String,
+    /// The name on the comment it answers.
+    pub reply_to: Option<String>,
 }
 
 /// Comment moderation page.
@@ -71,6 +74,7 @@ pub async fn page(
         .map(|row| CommentRow {
             id: row.id,
             author: row.author_name,
+            reply_to: row.reply_to,
             email: row.author_email,
             html: paragraphs(&row.content),
             date: display_datetime(me.lang, tz, &row.created_at),
@@ -111,6 +115,38 @@ pub async fn set_status(
         Err(e) => {
             tracing::error!("Failed to update comment: {e}");
             StatusCode::INTERNAL_SERVER_ERROR
+        }
+    }
+}
+
+#[derive(Deserialize)]
+pub struct ReplyForm {
+    content: String,
+}
+
+/// POST /admin/comments/:id/reply -> Answer a comment under your own name.
+/// A comment still waiting is approved too, or nobody would see the answer.
+pub async fn reply(
+    State(state): State<AppState>,
+    Extension(me): Extension<CurrentUser>,
+    Path(id): Path<i64>,
+    Form(form): Form<ReplyForm>,
+) -> Response {
+    let refuse = |message| {
+        let answer = alert(me.lang, "error", message);
+        (StatusCode::UNPROCESSABLE_ENTITY, answer).into_response()
+    };
+    let content = form.content.trim();
+    if !(1..=5000).contains(&content.chars().count()) {
+        return refuse("Write a reply first (up to 5,000 characters).");
+    }
+    match comments::reply(&state.pool, id, me.display_name(), content).await {
+        // The list changed: show it again.
+        Ok(true) => ([("HX-Refresh", "true")], ()).into_response(),
+        Ok(false) => refuse("This comment was deleted, so your reply wasn't saved."),
+        Err(e) => {
+            tracing::error!("Failed to save a reply: {e}");
+            refuse("Couldn't save your changes. Please try again.")
         }
     }
 }

@@ -16,6 +16,8 @@ pub enum SeoKind<'a> {
     Website,
     Post {
         published_at: &'a str,
+        /// When it was marked as updated, if it was.
+        updated_at: Option<&'a str>,
         tags: Vec<&'a str>,
         /// The writer, when it differs from the site's publisher.
         author: Option<&'a str>,
@@ -125,6 +127,7 @@ pub fn render_head(meta: &SeoMeta, site: &SiteInfo) -> String {
     }
     if let SeoKind::Post {
         published_at,
+        updated_at,
         ref tags,
         ..
     } = meta.kind
@@ -133,6 +136,12 @@ pub fn render_head(meta: &SeoMeta, site: &SiteInfo) -> String {
             r#"<meta property="article:published_time" content="{}">"#,
             escape_html(&to_iso8601(published_at))
         ));
+        if let Some(updated_at) = updated_at {
+            tag(format!(
+                r#"<meta property="article:modified_time" content="{}">"#,
+                escape_html(&to_iso8601(updated_at))
+            ));
+        }
         for t in tags {
             tag(format!(
                 r#"<meta property="article:tag" content="{}">"#,
@@ -168,6 +177,7 @@ pub fn render_head(meta: &SeoMeta, site: &SiteInfo) -> String {
         }),
         SeoKind::Post {
             published_at,
+            updated_at,
             ref tags,
             author,
             author_url,
@@ -179,6 +189,7 @@ pub fn render_head(meta: &SeoMeta, site: &SiteInfo) -> String {
             "url": meta.canonical_url,
             "mainEntityOfPage": meta.canonical_url,
             "datePublished": to_iso8601(published_at),
+            "dateModified": updated_at.map(to_iso8601),
             "image": image_json,
             "keywords": tags.join(", "),
             "author": author.map_or(publisher.clone(), |name| without_empty_fields(json!({

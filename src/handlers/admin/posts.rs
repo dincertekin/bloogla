@@ -28,6 +28,8 @@ pub struct PostRow {
     pub days_in_trash: Option<i64>,
     /// The page shown at the site's address (Settings → Reading).
     pub is_home_page: bool,
+    /// Kept first in the list of posts.
+    pub is_pinned: bool,
 }
 
 impl PostRow {
@@ -82,6 +84,17 @@ pub struct PostEditorTemplate {
     /// "Email this post to subscribers": `Some(ticked)` while it can still
     /// be sent (subscriptions on, a post that isn't public or sent yet).
     pub email_subscribers: Option<bool>,
+    /// The people to choose the author from: `(id, name)`. Empty when
+    /// there's nobody else, or this person can't change it.
+    pub authors: Vec<(i64, String)>,
+    /// "Pin to the top": `Some(ticked)` for people who may change it.
+    pub pinned: Option<bool>,
+    /// It's on the site, so it can be marked as updated.
+    pub can_mark_updated: bool,
+    /// The day it was last marked, ready to show.
+    pub updated_on: Option<String>,
+    /// The cover is in Media without a description.
+    pub cover_needs_description: bool,
     /// A contact form's usual heading and button text, in the site's
     /// language (what visitors see unless the writer changes them).
     pub contact_heading: &'static str,
@@ -209,6 +222,7 @@ async fn list(
                 public_path: posts::is_live(&post).then_some(public_path),
                 days_in_trash: post.trashed_at.as_deref().map(days_ago),
                 is_home_page: is_home_page && post.trashed_at.is_none(),
+                is_pinned: site.pinned_post == Some(post.id) && post.trashed_at.is_none(),
                 post,
             }
         })
@@ -251,32 +265,24 @@ async fn new_page_for(
     kind: Kind,
 ) -> Response {
     let post = Post {
-        id: 0,
-        title: String::new(),
-        slug: String::new(),
-        content: String::new(),
-        cover_image: None,
-        cover_width: None,
-        cover_height: None,
-        cover_small: None,
-        cover_thumb: None,
-        views: 0,
-        created_at: String::new(),
         status: "draft".to_string(),
-        published_at: String::new(),
         is_page: kind.is_page(),
         author_id: Some(me.id),
         author_name: Some(me.display_name().to_string()),
-        author_slug: None,
-        version: 0,
-        trashed_at: None,
-        reading_time: 0,
-        tags: Vec::new(),
-        categories: Vec::new(),
-        url: String::new(),
-        author_url: None,
+        ..Post::default()
     };
     editor(&state, me, post, &Ticked::default(), None, false).await
+}
+
+/// What the editor's date field starts with. Empty for a draft dated in the
+/// past (the day it was first saved): publishing it then uses the current
+/// time, so it shows up as new, like publishing from the list.
+fn date_to_edit(post: &Post, tz: chrono_tz::Tz) -> String {
+    let now = chrono::Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
+    if post.status == "draft" && post.published_at.replace('T', " ") <= now {
+        return String::new();
+    }
+    to_datetime_local(tz, &post.published_at)
 }
 
 /// The tags and categories ticked in the editor, by id.
@@ -337,6 +343,32 @@ async fn editor(
     } else {
         None
     };
+    let authors = if me.can_edit_all() && !post.is_page {
+        crate::db::users::people(&state.pool).await
+    } else {
+        Vec::new()
+    };
+    // With one person there's nothing to choose.
+    let authors = if authors.len() > 1 {
+        authors
+            .into_iter()
+            .map(|p| (p.id, if p.name.is_empty() { p.email } else { p.name }))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let pinned = (me.can_edit_all() && !post.is_page)
+        .then(|| post.id != 0 && site.pinned_post == Some(post.id));
+    let can_mark_updated = post.id != 0 && !post.is_page && posts::is_live(&post);
+    let updated_on = post
+        .updated_at
+        .as_deref()
+        .map(|date| display_date(me.lang, site.timezone, date));
+    let cover_needs_description = post.cover_alt.trim().is_empty()
+        && post
+            .cover_image
+            .as_deref()
+            .is_some_and(|cover| cover.starts_with("/uploads/"));
     let share_link = posts::preview_token(&state.pool, post.id)
         .await
         .map(|token| format!("{}/preview/{token}", state.config.base_url));
@@ -358,11 +390,16 @@ async fn editor(
             admin_path: kind.admin_path(),
             public_path: (post.id != 0 && posts::is_live(&post))
                 .then(|| post_path(&post.slug, post.is_page)),
-            published_at_input: to_datetime_local(site.timezone, &post.published_at),
+            published_at_input: date_to_edit(&post, site.timezone),
             pictures_without_description: crate::content::markdown::pictures_without_description(
                 &post.content,
             ),
             email_subscribers,
+            authors,
+            pinned,
+            can_mark_updated,
+            updated_on,
+            cover_needs_description,
             post,
             tag_checkboxes,
             category_checkboxes,
@@ -430,7 +467,7 @@ async fn editor_with_error(
     let post = form.to_post(
         id,
         is_page,
-        author_id,
+        form.author_id.or(author_id),
         form.slug.clone().unwrap_or_default(),
         tz,
     );
@@ -449,6 +486,23 @@ async fn save_email_choice(state: &AppState, id: i64, form: &PostForm) {
     }
 }
 
+/// Save "Pin to the top", when the editor showed it. One post is pinned at a
+/// time: pinning another replaces it.
+async fn save_pin(state: &AppState, me: &CurrentUser, id: i64, form: &PostForm) {
+    if form.pin_choice.is_none() || !me.can_edit_all() {
+        return;
+    }
+    let is_pinned = settings::load(&state.pool).await.pinned_post == Some(id);
+    let value = match (form.pinned.is_some(), is_pinned) {
+        (true, false) => id.to_string(),
+        (false, true) => String::new(),
+        _ => return, // as it was
+    };
+    if let Err(e) = settings::save(&state.pool, &[("pinned_post", value)]).await {
+        tracing::error!("Couldn't save the pinned post: {e}");
+    }
+}
+
 /// POST /admin/posts, /admin/pages -> Create, then continue in the editor.
 async fn create(
     State(state): State<AppState>,
@@ -459,6 +513,7 @@ async fn create(
     match posts::create(&state.pool, &me, kind.is_page(), &form).await {
         Ok(id) => {
             save_email_choice(&state, id, &form).await;
+            save_pin(&state, &me, id, &form).await;
             Redirect::to(&format!("{}/{id}/edit?saved=1", kind.admin_path())).into_response()
         }
         Err(SaveError::MissingTitle) => {
@@ -480,6 +535,7 @@ pub async fn update(
     match posts::update(&state.pool, &me, id, &form).await {
         Ok(()) => {
             save_email_choice(&state, id, &form).await;
+            save_pin(&state, &me, id, &form).await;
             let is_page = posts::owner(&state.pool, id).await.is_some_and(|(_, p)| p);
             let kind = if is_page { Kind::Page } else { Kind::Post };
             Redirect::to(&format!("{}/{id}/edit?saved=1", kind.admin_path())).into_response()

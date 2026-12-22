@@ -47,6 +47,8 @@ pub struct Item {
     /// The last part of its address, as WordPress stored it.
     pub slug: String,
     pub content: String,
+    /// WordPress's "excerpt": what lists say about it, when written by hand.
+    pub excerpt: String,
     /// In UTC, like `2024-05-01 09:30:00` (`0000-00-00 00:00:00` for drafts).
     pub date_utc: String,
     /// In the old site's time zone.
@@ -94,6 +96,9 @@ fn term_of(start: &quick_xml::events::BytesStart) -> Option<Term> {
 /// A reader's comment on a post.
 #[derive(Debug, Default, Clone)]
 pub struct Comment {
+    pub wordpress_id: i64,
+    /// The comment it answers (0 when it answers none).
+    pub parent_id: i64,
     pub author: String,
     pub email: String,
     pub date_utc: String,
@@ -184,6 +189,8 @@ pub fn read(xml: &[u8]) -> Result<Export, &'static str> {
                     "wp:author" => export.authors.push(std::mem::take(&mut author)),
 
                     // A comment, inside an item.
+                    "wp:comment_id" => comment.wordpress_id = value.trim().parse().unwrap_or(0),
+                    "wp:comment_parent" => comment.parent_id = value.trim().parse().unwrap_or(0),
                     "wp:comment_author" => comment.author = value.trim().into(),
                     "wp:comment_author_email" => comment.email = value.trim().into(),
                     "wp:comment_date_gmt" => comment.date_utc = value.trim().into(),
@@ -206,6 +213,7 @@ pub fn read(xml: &[u8]) -> Result<Export, &'static str> {
                     "wp:status" => item.status = value.trim().into(),
                     "wp:post_name" => item.slug = value.trim().into(),
                     "content:encoded" => item.content = value,
+                    "excerpt:encoded" => item.excerpt = value,
                     "wp:post_date_gmt" => item.date_utc = value.trim().into(),
                     "wp:post_date" => item.date_local = value.trim().into(),
                     "dc:creator" => item.author_login = value.trim().into(),

@@ -15,6 +15,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum_extra::extract::Form;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::net::SocketAddr;
 
 /// Humans take longer than this between opening a post and sending a comment.
@@ -30,21 +31,40 @@ pub struct PublicComment {
     pub date: String,
     /// Escaped text with paragraphs; safe to print with `| safe`.
     pub html: String,
+    /// The name on the comment this one answers (`None` when it answers none).
+    pub reply_to: Option<String>,
 }
 
-/// Approved comments on a post, oldest first.
+/// Approved comments on a post, oldest first, each followed by its replies.
+/// Replies to a reply join the same conversation, so there's one level.
 pub async fn approved_for(state: &AppState, post_id: i64, lang: Lang) -> Vec<PublicComment> {
     let tz = crate::db::settings::load(&state.pool).await.timezone;
-    comments::approved_on(&state.pool, post_id)
-        .await
-        .into_iter()
-        .map(|comment| PublicComment {
-            id: comment.id,
-            author: comment.author_name,
-            date: display_date(lang, tz, &comment.created_at),
-            html: paragraphs(&comment.content),
-        })
-        .collect()
+    // Every comment's name, and the comment its conversation started with. A
+    // reply always comes after what it answers, so that one is known already.
+    // (If it was deleted or isn't approved, the reply stands on its own.)
+    let mut seen: HashMap<i64, (String, i64)> = HashMap::new();
+    let mut list = Vec::new();
+    for comment in comments::approved_on(&state.pool, post_id).await {
+        let answers = comment.parent_id.and_then(|parent| seen.get(&parent));
+        let (reply_to, start) = match answers {
+            Some((name, start)) => (Some(name.clone()), *start),
+            None => (None, comment.id),
+        };
+        seen.insert(comment.id, (comment.author_name.clone(), start));
+        list.push((
+            start,
+            PublicComment {
+                id: comment.id,
+                author: comment.author_name,
+                date: display_date(lang, tz, &comment.created_at),
+                html: paragraphs(&comment.content),
+                reply_to,
+            },
+        ));
+    }
+    // Sorting keeps the order inside each conversation.
+    list.sort_by_key(|(start, _)| *start);
+    list.into_iter().map(|(_, comment)| comment).collect()
 }
 
 /// Plain text to escaped HTML paragraphs (blank lines split paragraphs).
@@ -72,6 +92,8 @@ pub struct CommentForm {
     #[serde(default)]
     email: String,
     content: String,
+    /// The comment this one answers ("Reply" fills it in).
+    parent_id: Option<i64>,
     /// Hidden field; people never fill it in, many bots do.
     #[serde(default)]
     website: String,
@@ -127,6 +149,11 @@ pub async fn submit(
         mode == CommentMode::Moderated || opened_at.is_none() || links > MAX_LINKS_WITHOUT_REVIEW;
     let status = if needs_review { "pending" } else { "approved" };
 
+    // An answer to a comment that's gone becomes a comment of its own.
+    let parent_id = match form.parent_id {
+        Some(id) if comments::is_approved_on(&state.pool, id, post_id).await => Some(id),
+        _ => None,
+    };
     let comment = NewComment {
         post_id,
         author_name: name,
@@ -134,6 +161,7 @@ pub async fn submit(
         content,
         status,
         created_at: None,
+        parent_id,
     };
     let id = match comments::add(&state.pool, &comment).await {
         Ok(id) => id,

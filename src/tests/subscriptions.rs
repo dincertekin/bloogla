@@ -242,3 +242,47 @@ async fn the_owner_sees_and_removes_subscribers() {
     assert_eq!(removed.status, StatusCode::OK);
     assert!(subscriber(&site, "fan@example.com").await.is_none());
 }
+
+#[tokio::test]
+async fn a_list_comes_in_from_a_file_and_goes_out_again() {
+    let mut site = site_with_subscriptions().await;
+    // Someone who asked but never confirmed.
+    sqlx::query("INSERT INTO subscribers (email, token) VALUES ('waiting@example.com', 't')")
+        .execute(&site.pool)
+        .await
+        .unwrap();
+    let file =
+        "Email Address,Name\nada@example.com,Ada\nADA@example.com,Ada\nwaiting@example.com,W\n";
+    let upload = |bytes: &'static str| ("/admin/subscribers/import", "file", "list.csv", bytes);
+
+    let (path, field, name, bytes) = upload(file);
+    let added = site.upload(path, field, name, bytes.as_bytes()).await;
+    assert!(
+        added.body.contains("2 new subscribers added."),
+        "{}",
+        added.body
+    );
+    assert_eq!(added.header("hx-trigger"), "reload-page");
+    assert!(subscriber(&site, "waiting@example.com").await.unwrap().1);
+    // The same file again adds nobody.
+    let again = site.upload(path, field, name, bytes.as_bytes()).await;
+    assert!(
+        again.body.contains("0 new subscribers added."),
+        "{}",
+        again.body
+    );
+
+    let (path, field, name, bytes) = upload("just some words");
+    let refused = site.upload(path, field, name, bytes.as_bytes()).await;
+    assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(refused.body.contains("No email addresses were found"));
+
+    let csv = site.get("/admin/subscribers.csv").await;
+    assert!(csv.header("content-type").starts_with("text/csv"));
+    assert_eq!(csv.body.lines().count(), 3, "{}", csv.body);
+    // Readers' addresses are private.
+    site.new_visitor();
+    let outside = site.get("/admin/subscribers.csv").await;
+    assert_eq!(outside.location(), "/admin/login");
+    assert!(!outside.body.contains("ada@"));
+}

@@ -4,13 +4,17 @@ use crate::i18n::Lang;
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, sqlx::FromRow, Serialize)]
+#[derive(Debug, Clone, Default, sqlx::FromRow, Serialize)]
 pub struct Post {
     pub id: i64,
     pub title: String,
     pub slug: String,
     pub content: String,
+    /// What it's about, in the writer's words ("" when they wrote nothing).
+    pub summary: String,
     pub cover_image: Option<String>,
+    /// What the cover shows, from its description in Media.
+    pub cover_alt: String,
     /// Size of the cover image in pixels, when it's in the media library.
     pub cover_width: Option<i64>,
     pub cover_height: Option<i64>,
@@ -22,6 +26,8 @@ pub struct Post {
     pub created_at: String,
     pub status: String,
     pub published_at: String,
+    /// When its writer last marked it as updated, if they did.
+    pub updated_at: Option<String>,
     pub is_page: bool,
     pub author_id: Option<i64>,
     /// Display name of the author, when they've set one.
@@ -37,6 +43,9 @@ pub struct Post {
     /// given to themes: they never see trashed posts.
     #[serde(skip)]
     pub trashed_at: Option<String>,
+    /// The day it was updated, ready to show, filled in for themes.
+    #[sqlx(skip)]
+    pub updated_on: Option<String>,
     #[sqlx(skip)]
     pub reading_time: u32,
     #[sqlx(skip)]
@@ -49,6 +58,18 @@ pub struct Post {
     /// The author's page (`/author/name`), filled in for themes.
     #[sqlx(skip)]
     pub author_url: Option<String>,
+}
+
+impl Post {
+    /// What lists, search results and emails say about it: the writer's own
+    /// summary, or the beginning of the text.
+    pub fn summary_or_beginning(&self, max_chars: usize) -> String {
+        if self.summary.is_empty() {
+            crate::content::markdown::excerpt(&self.content, max_chars)
+        } else {
+            self.summary.clone()
+        }
+    }
 }
 
 #[derive(Debug, Clone, sqlx::FromRow, Serialize)]
@@ -317,6 +338,8 @@ pub struct PostForm {
     pub slug: Option<String>,
     #[serde(default)]
     pub content: String,
+    #[serde(default)]
+    pub summary: String,
     pub cover_image: Option<String>,
     /// `draft`, `published` or `scheduled`.
     pub status: Option<String>,
@@ -335,6 +358,15 @@ pub struct PostForm {
     /// `email_choice` says the editor showed the box.
     pub email_subscribers: Option<String>,
     pub email_choice: Option<String>,
+    /// Who wrote it, when an admin or editor chose (see `posts::update`).
+    pub author_id: Option<i64>,
+    /// "Mark as updated" and "Remove the updated date", ticked.
+    pub mark_updated: Option<String>,
+    pub remove_updated: Option<String>,
+    /// "Pin to the top", ticked. Only read when `pin_choice` says the
+    /// editor showed the box.
+    pub pinned: Option<String>,
+    pub pin_choice: Option<String>,
 }
 
 impl PostForm {
@@ -359,13 +391,8 @@ impl PostForm {
             title: self.title.clone(),
             slug,
             content: self.content.clone(),
+            summary: crate::content::text::short_summary(&self.summary),
             cover_image: self.cover_image.clone().filter(|c| !c.trim().is_empty()),
-            cover_width: None,
-            cover_height: None,
-            cover_small: None,
-            cover_thumb: None,
-            views: 0,
-            created_at: String::new(),
             status: status.to_string(),
             published_at: crate::content::text::normalize_datetime(
                 self.published_at.as_deref(),
@@ -373,15 +400,8 @@ impl PostForm {
             ),
             is_page,
             author_id,
-            author_name: None,
-            author_slug: None,
             version: self.version.unwrap_or(0),
-            trashed_at: None,
-            reading_time: 0,
-            tags: Vec::new(),
-            categories: Vec::new(),
-            url: String::new(),
-            author_url: None,
+            ..Post::default()
         }
     }
 }

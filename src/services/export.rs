@@ -102,15 +102,23 @@ pub async fn wordpress_file(state: &AppState) -> String {
             post.id,
         ));
         xml.push_str(&format!(
-            "<content:encoded>{}</content:encoded>\n<excerpt:encoded><![CDATA[]]></excerpt:encoded>\n",
-            cdata(&with_full_addresses(&html, &base))
+            "<content:encoded>{}</content:encoded>\n<excerpt:encoded>{}</excerpt:encoded>\n",
+            cdata(&with_full_addresses(&html, &base)),
+            cdata(&post.summary),
         ));
         xml.push_str(&format!(
-            "<wp:post_id>{}</wp:post_id>\n<wp:post_date>{date_local}</wp:post_date>\n<wp:post_date_gmt>{date_utc}</wp:post_date_gmt>\n<wp:comment_status>open</wp:comment_status>\n<wp:ping_status>closed</wp:ping_status>\n<wp:post_name>{}</wp:post_name>\n<wp:status>{status}</wp:status>\n<wp:post_parent>0</wp:post_parent>\n<wp:menu_order>0</wp:menu_order>\n<wp:post_type>{}</wp:post_type>\n<wp:post_password></wp:post_password>\n<wp:is_sticky>0</wp:is_sticky>\n",
+            "<wp:post_id>{}</wp:post_id>\n<wp:post_date>{date_local}</wp:post_date>\n<wp:post_date_gmt>{date_utc}</wp:post_date_gmt>\n<wp:comment_status>open</wp:comment_status>\n<wp:ping_status>closed</wp:ping_status>\n<wp:post_name>{}</wp:post_name>\n<wp:status>{status}</wp:status>\n<wp:post_parent>0</wp:post_parent>\n<wp:menu_order>0</wp:menu_order>\n<wp:post_type>{}</wp:post_type>\n<wp:post_password></wp:post_password>\n<wp:is_sticky>{}</wp:is_sticky>\n",
             post.id,
             cdata(&post.slug),
             if post.is_page { "page" } else { "post" },
+            i32::from(site.pinned_post == Some(post.id)),
         ));
+        if let Some(updated_at) = &post.updated_at {
+            let (date_utc, date_local, _) = dates(updated_at, site.timezone);
+            xml.push_str(&format!(
+                "<wp:post_modified>{date_local}</wp:post_modified>\n<wp:post_modified_gmt>{date_utc}</wp:post_modified_gmt>\n"
+            ));
+        }
         for category in categories_by_post.get(&post.id).into_iter().flatten() {
             xml.push_str(&format!(
                 "<category domain=\"category\" nicename=\"{}\">{}</category>\n",
@@ -133,11 +141,12 @@ pub async fn wordpress_file(state: &AppState) -> String {
         for comment in comments.iter().filter(|c| c.post_id == post.id) {
             let (date_utc, date_local, _) = dates(&comment.created_at, site.timezone);
             xml.push_str(&format!(
-                "<wp:comment><wp:comment_id>{}</wp:comment_id><wp:comment_author>{}</wp:comment_author><wp:comment_author_email>{}</wp:comment_author_email><wp:comment_date>{date_local}</wp:comment_date><wp:comment_date_gmt>{date_utc}</wp:comment_date_gmt><wp:comment_content>{}</wp:comment_content><wp:comment_approved>1</wp:comment_approved><wp:comment_type>comment</wp:comment_type><wp:comment_parent>0</wp:comment_parent></wp:comment>\n",
+                "<wp:comment><wp:comment_id>{}</wp:comment_id><wp:comment_author>{}</wp:comment_author><wp:comment_author_email>{}</wp:comment_author_email><wp:comment_date>{date_local}</wp:comment_date><wp:comment_date_gmt>{date_utc}</wp:comment_date_gmt><wp:comment_content>{}</wp:comment_content><wp:comment_approved>1</wp:comment_approved><wp:comment_type>comment</wp:comment_type><wp:comment_parent>{}</wp:comment_parent></wp:comment>\n",
                 comment.id,
                 cdata(&comment.author_name),
                 cdata(&comment.author_email),
                 cdata(&comment.content),
+                comment.parent_id.unwrap_or(0),
             ));
         }
         xml.push_str("</item>\n");
@@ -191,10 +200,19 @@ fn dates(utc: &str, tz: chrono_tz::Tz) -> (String, String, String) {
 /// colons in a title are safe.
 fn front_matter(post: &ExportedPost, category_names: &[String], tag_names: &[String]) -> String {
     let quote = |text: &str| serde_json::to_string(text).unwrap_or_else(|_| "\"\"".into());
-    let date = NaiveDateTime::parse_from_str(&post.published_at, "%Y-%m-%d %H:%M:%S")
-        .map(|d| d.format("%Y-%m-%dT%H:%M:%SZ").to_string())
-        .unwrap_or_default();
-    let mut out = format!("---\ntitle: {}\ndate: {date}\n", quote(&post.title));
+    let iso = |date: &str| {
+        NaiveDateTime::parse_from_str(date, "%Y-%m-%d %H:%M:%S")
+            .map(|d| d.format("%Y-%m-%dT%H:%M:%SZ").to_string())
+            .unwrap_or_default()
+    };
+    let mut out = format!(
+        "---\ntitle: {}\ndate: {}\n",
+        quote(&post.title),
+        iso(&post.published_at)
+    );
+    if let Some(updated_at) = &post.updated_at {
+        out.push_str(&format!("lastmod: {}\n", iso(updated_at)));
+    }
     if post.status == "draft" {
         out.push_str("draft: true\n");
     }
@@ -203,6 +221,9 @@ fn front_matter(post: &ExportedPost, category_names: &[String], tag_names: &[Str
             let list: Vec<String> = names.iter().map(|name| quote(name)).collect();
             out.push_str(&format!("{key}: [{}]\n", list.join(", ")));
         }
+    }
+    if !post.summary.is_empty() {
+        out.push_str(&format!("description: {}\n", quote(&post.summary)));
     }
     if let Some(cover) = &post.cover_image {
         out.push_str(&format!("cover: {}\n", quote(cover)));
