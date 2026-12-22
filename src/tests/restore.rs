@@ -101,12 +101,14 @@ async fn a_backup_is_checked_then_restored_on_the_next_start() {
 
     // Confirming saves the site as it is now, then asks for a restart.
     let restored = site.post("/admin/backup/restore", &[]).await;
-    assert!(
-        restored.body.contains("Restoring the backup"),
-        "{}",
-        restored.body
-    );
-    assert_eq!(restored.header("hx-trigger"), "restarting");
+    // (On Windows, Bloogla can't start itself again, so it asks the owner to.)
+    let (message, trigger) = if cfg!(windows) {
+        ("Close Bloogla and open it again", "")
+    } else {
+        ("Restoring the backup", "restarting")
+    };
+    assert!(restored.body.contains(message), "{}", restored.body);
+    assert_eq!(restored.header("hx-trigger"), trigger);
     let saved_first: Vec<_> = std::fs::read_dir(site.folder.join("data/backups"))
         .unwrap()
         .flatten()
