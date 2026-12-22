@@ -68,7 +68,9 @@ lettre = { version = "0.11", default-features = false, features = ["smtp-transpo
 # Updates: asking GitHub for the latest release and downloading it (reuses
 # the rustls/ring/webpki-roots that HTTPS and email already use), and
 # checking the download's signature with ring
-ureq = { version = "3", default-features = false, features = ["rustls"] }
+# Kept at 3.4: from 3.6 its rustls feature brings a second, much larger
+# crypto library (aws-lc, written in C and built with cmake) next to ring.
+ureq = { version = "~3.4", default-features = false, features = ["rustls"] }
 ring = "0.17"
 
 # Data formats, files embedded in the binary, dates
