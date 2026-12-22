@@ -12,6 +12,10 @@ updates:
       # One pull request for all minor and patch updates.
       minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      # Newer versions need a large C library to build (see Cargo.toml).
+      - dependency-name: ureq
+        versions: [">=3.5"]
   - package-ecosystem: npm
     directory: /browser-tests
     schedule:
