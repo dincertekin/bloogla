@@ -1,0 +1,11 @@
+{
+  "name": "bloogla-browser-tests",
+  "private": true,
+  "description": "Uses Bloogla in a real browser: setup, writing, publishing and the editor.",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1"
+  }
+}

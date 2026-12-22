@@ -7,10 +7,20 @@ on:
   # Weekly, so new advisories for existing dependencies are noticed.
   schedule:
     - cron: "0 6 * * 1"
+  # release.yml runs all of this before it builds anything.
+  workflow_call:
+
+permissions:
+  contents: read
 
 jobs:
+  # On both systems the programs are released for.
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -18,8 +28,26 @@ jobs:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --check
-      - run: cargo clippy -- -D warnings
+      - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
+
+  # Uses the admin in a real browser (see browser-tests/README.md).
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: cargo build
+      - run: npm ci
+        working-directory: browser-tests
+      - run: npx playwright install --with-deps chromium
+        working-directory: browser-tests
+      - run: npm test
+        working-directory: browser-tests
 
   # Fails when a dependency has a published security advisory (RustSec).
   audit:

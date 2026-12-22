@@ -4,5 +4,6 @@ uploads
 .git
 .DS_Store
 admin/visual-editor/node_modules
+browser-tests
 .github
 docs
