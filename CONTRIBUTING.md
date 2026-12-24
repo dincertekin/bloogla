@@ -116,6 +116,10 @@ Three Rust patterns you'll see everywhere:
    AA) on those pages and the admin, light and dark.
 2. **Set `version`** in `Cargo.toml`: `1.0.x` for fixes, `1.x.0` for features.
 3. **Tag and push:** `git tag v1.3.0 && git push --tags`.
+4. **Write its notes.** Every release has them. GitHub adds only the download
+   table and a link to the changes, so once the draft is there, add what
+   changed for site owners in plain sentences, above that link: New, Better,
+   Fixed, For theme authors, Updating (`gh release edit v1.3.0 --notes-file`).
 
 GitHub Actions then runs every test, on Linux and Windows, and stops if one
 fails. Then it builds the Linux and Windows programs, signs them,
