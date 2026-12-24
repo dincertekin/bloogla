@@ -1,10 +1,11 @@
 //! Short videos in Media: uploading them, where they were filmed removed,
 //! choosing them in the editor, and visitors watching them.
 
+use axum::body::Body;
+use axum::http::{Request, StatusCode, header};
+
 use super::TestSite;
 use crate::services::videos::tests::{mp4_box, phone_mp4};
-use axum::body::Body;
-use axum::http::{header, Request, StatusCode};
 
 #[tokio::test]
 async fn a_phone_video_is_kept_without_where_it_was_filmed() {
@@ -84,9 +85,11 @@ async fn webm_videos_go_in_and_other_films_are_refused_in_plain_words() {
         .upload("/admin/media", "files", "film.mov", &quicktime)
         .await;
     assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert!(refused
-        .body
-        .contains("film.mov: not a supported video: save it as MP4 or WebM"));
+    assert!(
+        refused
+            .body
+            .contains("film.mov: not a supported video: save it as MP4 or WebM")
+    );
 
     let broken = phone_mp4()[..80].to_vec();
     let refused = site
@@ -145,13 +148,11 @@ async fn a_video_over_100_mb_is_refused_and_leaves_nothing_behind() {
     assert!(refused.body.contains(
         "long.mp4: a video larger than 100 MB: make it shorter, or post it on YouTube or Vimeo"
     ));
-    let leftovers = std::fs::read_dir(crate::services::images::UPLOAD_DIR)
-        .map(|dir| {
-            dir.flatten()
-                .filter(|f| f.file_name().to_string_lossy().starts_with(".upload-"))
-                .count()
-        })
-        .unwrap_or(0);
+    let leftovers = std::fs::read_dir(crate::services::images::UPLOAD_DIR).map_or(0, |dir| {
+        dir.flatten()
+            .filter(|f| f.file_name().to_string_lossy().starts_with(".upload-"))
+            .count()
+    });
     assert_eq!(leftovers, 0);
     let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM media")
         .fetch_one(&site.pool)

@@ -59,16 +59,16 @@ pub fn expand(html: &str, custom: &dyn Fn(&str, &Args) -> Option<String>) -> Str
         }
 
         // `[[name]]` is an escaped shortcode.
-        if let Some(inner) = rest.strip_prefix("[[") {
-            if let Some(close) = inner.find("]]") {
-                if code_depth == 0 && is_name_start(&inner[..close]) {
-                    out.push('[');
-                    out.push_str(&inner[..close]);
-                    out.push(']');
-                    rest = &inner[close + 2..];
-                    continue;
-                }
-            }
+        if let Some(inner) = rest.strip_prefix("[[")
+            && let Some(close) = inner.find("]]")
+            && code_depth == 0
+            && is_name_start(&inner[..close])
+        {
+            out.push('[');
+            out.push_str(&inner[..close]);
+            out.push(']');
+            rest = &inner[close + 2..];
+            continue;
         }
 
         let Some(close) = rest.find(']') else {
@@ -86,26 +86,23 @@ pub fn expand(html: &str, custom: &dyn Fn(&str, &Args) -> Option<String>) -> Str
             })
             .flatten();
 
-        match expanded {
-            Some(replacement) => {
-                let mut after = &rest[close + 1..];
-                // An autolinked URL can swallow the closing `]` into its link;
-                // drop that link's end tag along with the shortcode.
-                if body.contains("<a ") && !body.contains("</a>") {
-                    after = after.strip_prefix("</a>").unwrap_or(after);
-                }
-                // A shortcode alone in a paragraph replaces the paragraph.
-                if out.ends_with("<p>") && after.starts_with("</p>") {
-                    out.truncate(out.len() - 3);
-                    after = &after[4..];
-                }
-                out.push_str(&replacement);
-                rest = after;
+        if let Some(replacement) = expanded {
+            let mut after = &rest[close + 1..];
+            // An autolinked URL can swallow the closing `]` into its link;
+            // drop that link's end tag along with the shortcode.
+            if body.contains("<a ") && !body.contains("</a>") {
+                after = after.strip_prefix("</a>").unwrap_or(after);
             }
-            None => {
-                out.push('[');
-                rest = &rest[1..];
+            // A shortcode alone in a paragraph replaces the paragraph.
+            if out.ends_with("<p>") && after.starts_with("</p>") {
+                out.truncate(out.len() - 3);
+                after = &after[4..];
             }
+            out.push_str(&replacement);
+            rest = after;
+        } else {
+            out.push('[');
+            rest = &rest[1..];
         }
     }
     out.push_str(rest);
@@ -176,7 +173,7 @@ fn parse_args(raw: &str) -> Args {
                 // `key=value` only when the key is a plain word, so URLs like
                 // `watch?v=abc` stay whole.
                 '=' if key.is_none() && is_param_name(&token) => {
-                    key = Some(std::mem::take(&mut token))
+                    key = Some(std::mem::take(&mut token));
                 }
                 _ => token.push(c),
             }

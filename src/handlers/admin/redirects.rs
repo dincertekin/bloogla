@@ -5,18 +5,18 @@
 //! Redirects are only looked up when nothing else is at an address, in
 //! `server/middleware.rs` (`redirects`), so they never hide a post or page.
 
-use crate::app::models::CurrentUser;
-use crate::app::state::AppState;
-use crate::content::text::url_decode;
-use crate::db::redirects;
-use crate::i18n::Lang;
-
 use askama::Template;
 use axum::extract::{Extension, Path, State};
 use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Response};
 use axum_extra::extract::Form;
 use serde::Deserialize;
+
+use crate::app::models::CurrentUser;
+use crate::app::state::AppState;
+use crate::content::text::url_decode;
+use crate::db::redirects;
+use crate::i18n::Lang;
 
 /// Longest address accepted.
 const MAX_ADDRESS_CHARS: usize = 500;
@@ -49,7 +49,7 @@ pub struct RedirectItemTemplate {
 
 /// Every redirect, for the Settings tab.
 pub async fn rows(state: &AppState) -> Vec<RedirectRow> {
-    redirects::all(&state.pool)
+    redirects::list(&state.pool)
         .await
         .into_iter()
         .map(RedirectRow::from)
@@ -87,7 +87,7 @@ pub async fn create(
         );
     }
 
-    let id = match redirects::add(&state.pool, &from_path, &to_address).await {
+    let id = match redirects::create(&state.pool, &from_path, &to_address).await {
         Ok(Some(id)) => id,
         Ok(None) => {
             return form_error(

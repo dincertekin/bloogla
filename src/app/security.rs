@@ -1,7 +1,7 @@
 //! Passwords, random tokens and code hashing.
 
-use argon2::password_hash::{PasswordHasher, PasswordVerifier};
 use argon2::Argon2;
+use argon2::password_hash::{PasswordHasher, PasswordVerifier};
 use rand::{Rng, RngExt};
 use sha2::{Digest, Sha256};
 
@@ -12,6 +12,7 @@ pub const MIN_PASSWORD_LEN: usize = 12;
 ///
 /// The same rules are checked in the browser as people type, by
 /// `admin/static/js/password.js`; keep the two in step (a test checks it).
+#[derive(Debug)]
 pub struct PasswordRule {
     /// Short name the browser checklist uses, e.g. `upper`.
     pub id: &'static str,
@@ -25,7 +26,7 @@ pub const PASSWORD_RULES: &[PasswordRule] = &[
     PasswordRule {
         id: "length",
         text: "At least 12 characters",
-        check: long_enough,
+        check: is_long_enough,
     },
     PasswordRule {
         id: "lower",
@@ -49,7 +50,7 @@ pub const PASSWORD_RULES: &[PasswordRule] = &[
     },
 ];
 
-fn long_enough(password: &str) -> bool {
+fn is_long_enough(password: &str) -> bool {
     password.chars().count() >= MIN_PASSWORD_LEN
 }
 
@@ -73,7 +74,7 @@ fn has_symbol(password: &str) -> bool {
 }
 
 /// The rules a new password doesn't meet yet (empty when it's fine).
-pub fn missing_password_rules(password: &str) -> Vec<&'static PasswordRule> {
+pub fn unmet_password_rules(password: &str) -> Vec<&'static PasswordRule> {
     PASSWORD_RULES
         .iter()
         .filter(|rule| !(rule.check)(password))
@@ -102,14 +103,13 @@ pub fn log_event(event: &str, details: &[(&str, &str)]) {
 }
 
 /// Hash a password with Argon2id for storing in the database.
-pub fn hash_password(password: &str) -> Result<String, String> {
+pub fn hash_password(password: &str) -> Result<String, argon2::password_hash::Error> {
     // A fresh random salt (16 bytes, as Argon2 recommends) for each password.
     let mut salt = [0u8; 16];
     rand::rng().fill_bytes(&mut salt);
     Argon2::default()
         .hash_password_with_salt(password.as_bytes(), &salt)
         .map(|h| h.to_string())
-        .map_err(|e| format!("Password hashing failed: {e}"))
 }
 
 /// Check a password against a stored hash.
@@ -150,7 +150,7 @@ pub fn random_hex(bytes: usize) -> String {
 
 /// A readable temporary password that meets [`PASSWORD_RULES`]: no
 /// look-alike characters (0/O, 1/l/I) and only easy-to-type symbols.
-pub fn temporary_password() -> String {
+pub fn generate_temporary_password() -> String {
     const CHARS: &[u8] = b"abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!#%+=?@";
     let mut rng = rand::rng();
     loop {
@@ -158,7 +158,7 @@ pub fn temporary_password() -> String {
             .map(|_| CHARS[rng.random_range(0..CHARS.len())] as char)
             .collect();
         // Random picks occasionally miss a kind of character; just try again.
-        if missing_password_rules(&password).is_empty() {
+        if unmet_password_rules(&password).is_empty() {
             return password;
         }
     }
@@ -166,7 +166,7 @@ pub fn temporary_password() -> String {
 
 /// Ten one-time recovery codes for two-factor login, like `k7m2p-9xq4t`.
 /// Only their [`hash_recovery_code`] is stored.
-pub fn new_recovery_codes() -> Vec<String> {
+pub fn generate_recovery_codes() -> Vec<String> {
     const CHARS: &[u8] = b"abcdefghjkmnpqrstuvwxyz23456789";
     let mut rng = rand::rng();
     let mut part = || -> String {
@@ -181,7 +181,7 @@ pub fn new_recovery_codes() -> Vec<String> {
 pub fn hash_recovery_code(code: &str) -> String {
     let normalized: String = code
         .chars()
-        .filter(|c| c.is_ascii_alphanumeric())
+        .filter(char::is_ascii_alphanumeric)
         .map(|c| c.to_ascii_lowercase())
         .collect();
     hash_token(&normalized)
@@ -242,7 +242,7 @@ mod tests {
     #[test]
     fn password_rules_say_what_is_missing() {
         let missing =
-            |p: &str| -> Vec<&str> { missing_password_rules(p).iter().map(|r| r.id).collect() };
+            |p: &str| -> Vec<&str> { unmet_password_rules(p).iter().map(|r| r.id).collect() };
         assert_eq!(
             missing(""),
             ["length", "lower", "upper", "number", "symbol"]
@@ -253,9 +253,11 @@ mod tests {
         assert_eq!(missing("Pass word1!"), ["length"]);
         assert!(missing("Long pass word1!").is_empty());
         // The shown text must state the real minimum.
-        assert!(PASSWORD_RULES[0]
-            .text
-            .contains(&MIN_PASSWORD_LEN.to_string()));
+        assert!(
+            PASSWORD_RULES[0]
+                .text
+                .contains(&MIN_PASSWORD_LEN.to_string())
+        );
         // Non-English letters and symbols count too.
         assert!(missing("Güçlü şifrem2026€").is_empty());
     }
@@ -263,7 +265,7 @@ mod tests {
     #[test]
     fn temporary_passwords_meet_the_rules() {
         for _ in 0..200 {
-            assert!(missing_password_rules(&temporary_password()).is_empty());
+            assert!(unmet_password_rules(&generate_temporary_password()).is_empty());
         }
     }
 
@@ -285,11 +287,13 @@ mod tests {
 
     #[test]
     fn recovery_codes_are_readable_and_forgiving() {
-        let codes = new_recovery_codes();
+        let codes = generate_recovery_codes();
         assert_eq!(codes.len(), 10);
-        assert!(codes
-            .iter()
-            .all(|c| c.len() == 11 && c.as_bytes()[5] == b'-'));
+        assert!(
+            codes
+                .iter()
+                .all(|c| c.len() == 11 && c.as_bytes()[5] == b'-')
+        );
         assert_eq!(
             hash_recovery_code("K7M2P 9XQ4T"),
             hash_recovery_code("k7m2p-9xq4t")

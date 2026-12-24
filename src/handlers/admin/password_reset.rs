@@ -10,22 +10,23 @@
 //!
 //! Without a mail server the page explains who can help instead.
 
+use std::net::SocketAddr;
+
+use askama::Template;
+use axum::extract::{ConnectInfo, Form, Query, State};
+use axum::http::{HeaderMap, HeaderValue, header};
+use axum::response::{IntoResponse, Redirect, Response};
+use serde::Deserialize;
+use sqlx::SqlitePool;
+
 use crate::app::security::{
-    hash_password, hash_token, log_event, missing_password_rules, random_hex, PasswordRule,
-    PASSWORD_RULES,
+    PASSWORD_RULES, PasswordRule, hash_password, hash_token, log_event, random_hex,
+    unmet_password_rules,
 };
 use crate::app::state::AppState;
 use crate::content::text::escape_html;
 use crate::db::{settings, users};
 use crate::i18n::Lang;
-
-use askama::Template;
-use axum::extract::{ConnectInfo, Form, Query, State};
-use axum::http::{header, HeaderMap, HeaderValue};
-use axum::response::{IntoResponse, Redirect, Response};
-use serde::Deserialize;
-use sqlx::SqlitePool;
-use std::net::SocketAddr;
 
 /// How long a reset link works.
 const LINK_MINUTES: i64 = 60;
@@ -35,7 +36,7 @@ const LINK_MINUTES: i64 = 60;
 pub struct ForgotTemplate {
     pub lang: Lang,
     /// False when no mail server is set up, so no link can be sent.
-    pub email_works: bool,
+    pub is_email_set_up: bool,
     /// True after the form was sent.
     pub sent: bool,
     pub error: Option<String>,
@@ -69,7 +70,7 @@ pub struct ResetForm {
     confirm_password: String,
 }
 
-async fn email_works(state: &AppState) -> bool {
+async fn is_email_set_up(state: &AppState) -> bool {
     crate::services::email::smtp_settings(state).await.is_some()
 }
 
@@ -77,7 +78,7 @@ async fn email_works(state: &AppState) -> bool {
 pub async fn forgot_page(State(state): State<AppState>) -> Response {
     ForgotTemplate {
         lang: settings::load(&state.pool).await.language,
-        email_works: email_works(&state).await,
+        is_email_set_up: is_email_set_up(&state).await,
         sent: false,
         error: None,
     }
@@ -92,21 +93,21 @@ pub async fn send_link(
     Form(form): Form<ForgotForm>,
 ) -> Response {
     let lang = settings::load(&state.pool).await.language;
-    let email_works = email_works(&state).await;
+    let is_email_set_up = is_email_set_up(&state).await;
     let page = |sent, error: Option<&str>| {
         ForgotTemplate {
             lang,
-            email_works,
+            is_email_set_up,
             sent,
             error: error.map(|e| lang.t_owned(e)),
         }
         .into_response()
     };
-    if !email_works {
+    if !is_email_set_up {
         return page(false, None);
     }
     // The same limit as public forms, so nobody can flood an inbox.
-    if !crate::handlers::site::allow_from(&state, peer, &headers) {
+    if !crate::handlers::site::is_within_rate_limit(&state, peer, &headers) {
         return page(
             false,
             Some("Too many tries from your connection. Wait a few minutes and try again."),
@@ -114,7 +115,7 @@ pub async fn send_link(
     }
 
     let email = form.email.trim().to_lowercase();
-    let user = users::id_by_email(&state.pool, &email).await;
+    let user = users::find_id_by_email(&state.pool, &email).await;
     if let Some(user_id) = user {
         match create_link(&state.pool, user_id).await {
             Ok(token) => {
@@ -178,16 +179,16 @@ fn send_email(state: &AppState, to: String, link: String) {
 }
 
 /// The account a reset code belongs to, if the code is valid and unused.
-async fn user_for(pool: &SqlitePool, token: &str) -> Option<i64> {
+async fn find_token_user(pool: &SqlitePool, token: &str) -> Option<i64> {
     if token.len() != 64 {
         return None;
     }
-    users::reset_link_owner(pool, &hash_token(token)).await
+    users::find_reset_link_user(pool, &hash_token(token)).await
 }
 
 /// Reset pages carry the code in their address: never keep them, and never
 /// pass the address on to other sites.
-fn private(mut response: Response) -> Response {
+fn with_private_headers(mut response: Response) -> Response {
     let headers = response.headers_mut();
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     headers.insert(
@@ -202,8 +203,8 @@ pub async fn reset_page(
     State(state): State<AppState>,
     Query(query): Query<TokenQuery>,
 ) -> Response {
-    let valid = user_for(&state.pool, &query.token).await.is_some();
-    private(
+    let valid = find_token_user(&state.pool, &query.token).await.is_some();
+    with_private_headers(
         ResetTemplate {
             lang: settings::load(&state.pool).await.language,
             token: valid.then_some(query.token),
@@ -219,7 +220,7 @@ pub async fn reset(State(state): State<AppState>, Form(form): Form<ResetForm>) -
     let lang = settings::load(&state.pool).await.language;
     // The "this link doesn't work any more" page.
     let used_up = || {
-        private(
+        with_private_headers(
             ResetTemplate {
                 lang,
                 token: None,
@@ -229,11 +230,11 @@ pub async fn reset(State(state): State<AppState>, Form(form): Form<ResetForm>) -
             .into_response(),
         )
     };
-    if user_for(&state.pool, &form.token).await.is_none() {
+    if find_token_user(&state.pool, &form.token).await.is_none() {
         return used_up();
     }
     let error = |message: String| {
-        private(
+        with_private_headers(
             ResetTemplate {
                 lang,
                 token: Some(form.token.clone()),
@@ -243,7 +244,7 @@ pub async fn reset(State(state): State<AppState>, Form(form): Form<ResetForm>) -
             .into_response(),
         )
     };
-    let missing = missing_password_rules(&form.password);
+    let missing = unmet_password_rules(&form.password);
     if !missing.is_empty() {
         let rules: Vec<String> = missing.iter().map(|r| lang.t_owned(r.text)).collect();
         return error(lang.tv("Your password still needs: {rules}", rules.join(", ")));
@@ -272,7 +273,7 @@ pub async fn reset(State(state): State<AppState>, Form(form): Form<ResetForm>) -
             );
         }
     };
-    let email = users::email_of(&state.pool, user_id).await;
+    let email = users::find_email(&state.pool, user_id).await;
     log_event("password_reset", &[("user", &email)]);
-    private(Redirect::to("/admin/login?reset=1").into_response())
+    with_private_headers(Redirect::to("/admin/login?reset=1").into_response())
 }

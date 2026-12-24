@@ -1,21 +1,22 @@
 //! Signing in and out of the admin panel.
 
-use crate::app::models::{SESSION_USER_ID, SESSION_VERSION};
-use crate::app::security::log_event;
-use crate::app::state::AppState;
-use crate::db::{settings, users};
-use crate::i18n::Lang;
+use std::collections::{HashMap, VecDeque};
+use std::net::SocketAddr;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use askama::Template;
 use axum::extract::{ConnectInfo, Form, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Redirect, Response};
 use serde::Deserialize;
-use std::collections::{HashMap, VecDeque};
-use std::net::SocketAddr;
-use std::sync::Mutex;
-use std::time::{Duration, Instant};
 use tower_sessions::Session;
+
+use crate::app::models::{SESSION_USER_ID, SESSION_VERSION};
+use crate::app::security::log_event;
+use crate::app::state::AppState;
+use crate::db::{settings, users};
+use crate::i18n::Lang;
 
 #[derive(Template)]
 #[template(path = "login.html")]
@@ -65,7 +66,7 @@ impl FailedLogins {
 
     /// True when this account had too many failures lately and the last one
     /// was less than [`SLOWDOWN`] ago.
-    fn must_wait(&mut self, email: &str, now: Instant) -> bool {
+    fn is_throttled(&mut self, email: &str, now: Instant) -> bool {
         self.prune(now);
         self.0.get(email).is_some_and(|times| {
             times.len() >= FAILURES_ALLOWED
@@ -90,15 +91,15 @@ static FAILED_LOGINS: Mutex<Option<FailedLogins>> = Mutex::new(None);
 fn failed_logins<T>(f: impl FnOnce(&mut FailedLogins) -> T) -> T {
     let mut guard = FAILED_LOGINS
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     f(guard.get_or_insert_with(FailedLogins::default))
 }
 
 /// Sign-in and current-password forms use the same failure count.
 /// A successful confirmation does not erase failures from another form.
-pub(super) fn must_wait(email: &str) -> bool {
+pub(super) fn is_throttled(email: &str) -> bool {
     let email = email.trim().to_lowercase();
-    failed_logins(|f| f.must_wait(&email, Instant::now()))
+    failed_logins(|f| f.is_throttled(&email, Instant::now()))
 }
 
 pub(super) fn record_failure(email: &str) {
@@ -139,7 +140,7 @@ pub async fn login(
     let ip = crate::handlers::client_ip(&state, peer, &headers).to_string();
     let email = form.email.trim().to_lowercase();
 
-    if must_wait(&email) {
+    if is_throttled(&email) {
         log_event("login_throttled", &[("email", &email), ("ip", &ip)]);
         let lang = settings::load(&state.pool).await.language;
         return (
@@ -158,24 +159,26 @@ pub async fn login(
         )
             .into_response();
     }
-    let user = users::for_sign_in(&state.pool, &email).await;
+    let account = users::find_for_sign_in(&state.pool, &email).await;
 
     // Password hashing is slow on purpose, so it runs off the async threads.
     let password = form.password;
-    let stored_hash = user.as_ref().map(|(_, hash, _, _)| hash.clone());
+    let stored_hash = account.as_ref().map(|a| a.password_hash.clone());
     let valid = tokio::task::spawn_blocking(move || {
         crate::app::security::verify_password(&password, stored_hash.as_deref())
     })
     .await
     .unwrap_or(false);
 
-    if let (true, Some((user_id, _, version, two_factor))) = (valid, user) {
-        if two_factor {
+    if let (true, Some(account)) = (valid, account) {
+        if account.has_two_factor {
             // The password was right; now ask for the code from the app.
             let waiting = async {
                 session.cycle_id().await?;
-                session.insert(PENDING_USER_ID, user_id).await?;
-                session.insert(PENDING_VERSION, version).await?;
+                session.insert(PENDING_USER_ID, account.id).await?;
+                session
+                    .insert(PENDING_VERSION, account.session_version)
+                    .await?;
                 session.insert(PENDING_SINCE, unix_now()).await
             }
             .await;
@@ -186,7 +189,7 @@ pub async fn login(
         }
         failed_logins(|f| f.clear(&email));
         log_event("login", &[("user", &email), ("ip", &ip)]);
-        sign_in(&session, user_id, version).await;
+        sign_in(&session, account.id, account.session_version).await;
         return Redirect::to("/admin").into_response();
     }
     failed_logins(|f| f.record(&email, Instant::now()));
@@ -274,7 +277,7 @@ pub async fn check_code(
     };
     let ip = crate::handlers::client_ip(&state, peer, &headers).to_string();
     let lang = settings::load(&state.pool).await.language;
-    let user = users::email_and_version(&state.pool, user_id).await;
+    let user = users::find_email_and_version(&state.pool, user_id).await;
     let Some((email, version)) = user else {
         return Redirect::to("/admin/login").into_response();
     };
@@ -297,7 +300,7 @@ pub async fn check_code(
             .into_response()
     };
 
-    if must_wait(&email) {
+    if is_throttled(&email) {
         log_event("login_throttled", &[("email", &email), ("ip", &ip)]);
         return show_error(
             StatusCode::TOO_MANY_REQUESTS,
@@ -307,15 +310,18 @@ pub async fn check_code(
 
     let typed = form.code.trim();
     let mut accepted = false;
-    if let Some((secret, last_step)) = users::two_factor(&state.pool, user_id).await {
-        if let Some(step) = crate::app::totp::verify(&secret, typed, unix_now(), last_step) {
-            // Two sign-ins with the same code at the same moment: only the
-            // first one gets in.
-            accepted = users::set_two_factor_step(&state.pool, user_id, step).await;
-        }
+    if let Some((secret, last_step)) = users::find_two_factor(&state.pool, user_id).await
+        && let Some(step) = crate::app::totp::verify(&secret, typed, unix_now(), last_step)
+    {
+        // Two sign-ins with the same code at the same moment: only the
+        // first one gets in.
+        accepted = users::claim_two_factor_step(&state.pool, user_id, step).await;
     }
     // A recovery code is longer than the six digits from the app.
-    if !accepted && typed.len() > 6 && users::use_recovery_code(&state.pool, user_id, typed).await {
+    if !accepted
+        && typed.len() > 6
+        && users::consume_recovery_code(&state.pool, user_id, typed).await
+    {
         log_event("recovery_code_used", &[("user", &email), ("ip", &ip)]);
         accepted = true;
     }
@@ -370,17 +376,20 @@ mod tests {
         let mut failed = FailedLogins::default();
         let start = Instant::now();
         for i in 0..FAILURES_ALLOWED {
-            assert!(!failed.must_wait("a@x.com", start), "attempt {i} allowed");
+            assert!(
+                !failed.is_throttled("a@x.com", start),
+                "attempt {i} allowed"
+            );
             failed.record("a@x.com", start);
         }
         // Sixth try right away: wait. Other accounts aren't affected.
-        assert!(failed.must_wait("a@x.com", start + Duration::from_secs(5)));
-        assert!(!failed.must_wait("b@x.com", start));
+        assert!(failed.is_throttled("a@x.com", start + Duration::from_secs(5)));
+        assert!(!failed.is_throttled("b@x.com", start));
         // A minute later one more try is allowed.
-        assert!(!failed.must_wait("a@x.com", start + SLOWDOWN));
+        assert!(!failed.is_throttled("a@x.com", start + SLOWDOWN));
         // After the window, everything is forgotten.
         failed.record("a@x.com", start + SLOWDOWN);
-        assert!(!failed.must_wait("a@x.com", start + FAILURE_WINDOW + SLOWDOWN * 2));
+        assert!(!failed.is_throttled("a@x.com", start + FAILURE_WINDOW + SLOWDOWN * 2));
         // A successful sign-in clears the record.
         failed.record("c@x.com", start);
         failed.clear("c@x.com");

@@ -1,15 +1,5 @@
 //! Your own account: name, email, language, password and two-factor login.
 
-use super::{alert, saved_and_reload};
-use crate::app::models::CurrentUser;
-use crate::app::security::{
-    from_hex, hash_password, hash_recovery_code, log_event, missing_password_rules,
-    new_recovery_codes, to_hex, verify_password, PasswordRule, PASSWORD_RULES,
-};
-use crate::app::state::AppState;
-use crate::db::{settings, users};
-use crate::i18n::Lang;
-
 use askama::Template;
 use axum::extract::{Extension, State};
 use axum::http::StatusCode;
@@ -17,6 +7,16 @@ use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum_extra::extract::Form;
 use serde::Deserialize;
 use tower_sessions::Session;
+
+use super::{alert, saved_and_reload};
+use crate::app::models::CurrentUser;
+use crate::app::security::{
+    PASSWORD_RULES, PasswordRule, from_hex, generate_recovery_codes, hash_password,
+    hash_recovery_code, log_event, to_hex, unmet_password_rules, verify_password,
+};
+use crate::app::state::AppState;
+use crate::db::{settings, users};
+use crate::i18n::Lang;
 
 /// The signed-in person's own name, email and password.
 #[derive(Template)]
@@ -114,13 +114,13 @@ async fn check_password(
     me: &CurrentUser,
     password: String,
 ) -> Option<(StatusCode, &'static str)> {
-    if super::auth::must_wait(&me.email) {
+    if super::auth::is_throttled(&me.email) {
         return Some((
             StatusCode::TOO_MANY_REQUESTS,
             "Too many failed sign-ins for this account. Wait a minute and try again.",
         ));
     }
-    let stored = users::password_hash_of(&state.pool, me.id).await;
+    let stored = users::find_password_hash(&state.pool, me.id).await;
     let valid = tokio::task::spawn_blocking(move || verify_password(&password, stored.as_deref()))
         .await
         .unwrap_or(false);
@@ -166,18 +166,18 @@ pub async fn page(
     State(state): State<AppState>,
     Extension(me): Extension<CurrentUser>,
 ) -> impl IntoResponse {
-    let language = users::language_of(&state.pool, me.id).await;
-    let (bio, photo) = users::bio_and_photo(&state.pool, me.id).await;
+    let language = users::find_language(&state.pool, me.id).await;
+    let (bio, photo) = users::find_bio_and_photo(&state.pool, me.id).await;
     ProfileTemplate {
         blog_name: settings::load(&state.pool).await.blog_name.clone(),
         language,
         languages: Lang::all(),
         password_rules: PASSWORD_RULES,
-        two_factor: users::two_factor(&state.pool, me.id).await.is_some(),
-        recovery_codes_left: users::recovery_codes_left(&state.pool, me.id).await,
+        two_factor: users::find_two_factor(&state.pool, me.id).await.is_some(),
+        recovery_codes_left: users::count_recovery_codes(&state.pool, me.id).await,
         bio,
         photo,
-        author_page: users::listed_authors(&state.pool)
+        author_page: users::list_public_authors(&state.pool)
             .await
             .iter()
             .find(|author| author.id == me.id)
@@ -211,14 +211,14 @@ pub async fn update(
         );
     }
     let photo = form.photo.trim();
-    if !photo.is_empty() && !crate::content::text::is_image_address(photo) {
+    if !photo.is_empty() && !crate::content::text::is_image_url(photo) {
         return alert(
             me.lang,
             "error",
             "Choose an image from the media library or use an https:// address.",
         );
     }
-    let taken = users::id_by_email(&state.pool, email)
+    let taken = users::find_id_by_email(&state.pool, email)
         .await
         .filter(|id| *id != me.id);
     if taken.is_some() {
@@ -244,7 +244,7 @@ pub async fn update(
     }
 
     let language = Lang::parse(&form.language).map_or("", Lang::code);
-    let previous_language = users::language_of(&state.pool, me.id).await;
+    let previous_language = users::find_language(&state.pool, me.id).await;
     let saved = users::update_profile(
         &state.pool,
         &me,
@@ -289,7 +289,7 @@ pub async fn update_password(
     session: Session,
     Form(form): Form<PasswordForm>,
 ) -> Response {
-    let missing = missing_password_rules(&form.new_password);
+    let missing = unmet_password_rules(&form.new_password);
     if !missing.is_empty() {
         let items: String = missing
             .iter()
@@ -369,7 +369,7 @@ async fn save_new_codes(
     session: &Session,
     secret: Option<(&[u8], u64)>,
 ) -> Option<Response> {
-    let codes = new_recovery_codes();
+    let codes = generate_recovery_codes();
     let hashes: Vec<String> = codes.iter().map(|c| hash_recovery_code(c)).collect();
     let saved = match secret {
         Some((secret, step)) => {
@@ -429,11 +429,11 @@ pub async fn two_factor_page(
     Extension(me): Extension<CurrentUser>,
     session: Session,
 ) -> Response {
-    if users::two_factor(&state.pool, me.id).await.is_some() {
+    if users::find_two_factor(&state.pool, me.id).await.is_some() {
         return Redirect::to("/admin/profile#two-factor").into_response();
     }
     // A new key each time the page opens; it's saved only once confirmed.
-    let secret = crate::app::totp::new_secret();
+    let secret = crate::app::totp::generate_secret();
     if let Err(e) = session.insert(TWO_FACTOR_SETUP, to_hex(&secret)).await {
         tracing::error!("Failed to save session: {e}");
     }
@@ -486,7 +486,7 @@ pub async fn new_recovery_codes_page(
     session: Session,
     Form(form): Form<ConfirmPasswordForm>,
 ) -> Response {
-    if users::two_factor(&state.pool, me.id).await.is_none() {
+    if users::find_two_factor(&state.pool, me.id).await.is_none() {
         return ([("HX-Redirect", "/admin/profile#two-factor")], ()).into_response();
     }
     if let Some(refusal) = confirm_password(&state, &me, form.password).await {

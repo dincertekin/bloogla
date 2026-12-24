@@ -2,6 +2,14 @@
 //! in Settings → Email), the link that confirms, and unsubscribing.
 //! Sending is in `services/subscriptions.rs`.
 
+use std::net::SocketAddr;
+
+use axum::extract::{ConnectInfo, Path, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Redirect, Response};
+use axum_extra::extract::Form;
+use serde::Deserialize;
+
 use super::{base_context, private_head};
 use crate::app::models::Post;
 use crate::app::state::AppState;
@@ -10,13 +18,6 @@ use crate::db::{posts, settings, subscribers};
 use crate::i18n::Lang;
 use crate::server::routes::post_path;
 use crate::services::themes;
-
-use axum::extract::{ConnectInfo, Path, State};
-use axum::http::{HeaderMap, StatusCode};
-use axum::response::{IntoResponse, Redirect, Response};
-use axum_extra::extract::Form;
-use serde::Deserialize;
-use std::net::SocketAddr;
 
 /// People take longer than this between opening the page and subscribing.
 const MIN_SECONDS_TO_TYPE: i64 = 2;
@@ -146,17 +147,17 @@ async fn ask(
     if !crate::services::subscriber_list::is_address(email) {
         return Ok("invalid");
     }
-    if !super::allow_from(state, peer, headers) {
+    if !super::is_within_rate_limit(state, peer, headers) {
         return Ok("slow");
     }
 
     let token = crate::app::security::random_hex(24);
-    match subscribers::ask(&state.pool, email, &token).await {
-        Ok(subscribers::Asked::Confirm(token)) => {
+    match subscribers::request(&state.pool, email, &token).await {
+        Ok(subscribers::RequestOutcome::Confirm(token)) => {
             crate::services::subscriptions::send_confirmation(state, email.to_string(), token);
         }
         // Said the same way, so the form doesn't tell who's subscribed.
-        Ok(subscribers::Asked::AlreadyConfirmed) => {}
+        Ok(subscribers::RequestOutcome::AlreadyConfirmed) => {}
         Err(e) => {
             tracing::error!("Failed to save a subscriber: {e}");
             return Err(StatusCode::INTERNAL_SERVER_ERROR);
@@ -178,7 +179,7 @@ pub async fn confirm(State(state): State<AppState>, Path(token): Path<String>) -
         .await;
     }
     crate::app::console::activity_t(
-        crate::app::console::Kind::Note,
+        crate::app::console::ActivityKind::Note,
         "Someone subscribed to new posts.",
     );
     message_page(

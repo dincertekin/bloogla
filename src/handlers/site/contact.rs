@@ -2,7 +2,16 @@
 //! messages visitors send with it are saved for Admin → Messages (and
 //! emailed to admins and editors when email is set up).
 
+use std::net::SocketAddr;
+
+use axum::extract::{ConnectInfo, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Redirect, Response};
+use axum_extra::extract::Form;
+use serde::Deserialize;
+
 use crate::app::state::AppState;
+use crate::content::shortcodes::CONTACT_FORM as MARKER;
 use crate::content::text::escape_html;
 use crate::db::messages;
 use crate::db::posts;
@@ -10,22 +19,13 @@ use crate::db::settings;
 use crate::i18n::Lang;
 use crate::server::routes::post_path;
 
-use axum::extract::{ConnectInfo, State};
-use axum::http::{HeaderMap, StatusCode};
-use axum::response::{IntoResponse, Redirect, Response};
-use axum_extra::extract::Form;
-use serde::Deserialize;
-use std::net::SocketAddr;
-
-use crate::content::shortcodes::CONTACT_FORM as MARKER;
-
 /// People take longer than this between opening the page and sending.
 const MIN_SECONDS_TO_WRITE: i64 = 3;
 
 /// `html` with the contact form where `[contact-form]` was, for the post
 /// or page `post_id` (`None`: the editor's preview, where the form can't be
 /// sent). Only the first one is kept: the page links back to it by its id.
-pub fn with_form(html: &str, lang: Lang, post_id: Option<i64>, notice: Option<&str>) -> String {
+pub fn insert_form(html: &str, lang: Lang, post_id: Option<i64>, notice: Option<&str>) -> String {
     let Some((before, marker, after)) = find_marker(html) else {
         return html.to_string();
     };
@@ -133,7 +133,7 @@ pub struct ContactForm {
     /// Hidden field; people never fill it in, many bots do.
     #[serde(default)]
     website: String,
-    /// When the page was opened, encrypted (see [`with_form`]).
+    /// When the page was opened, encrypted (see [`insert_form`]).
     #[serde(default)]
     opened: String,
 }
@@ -147,15 +147,15 @@ pub async fn submit(
     Form(form): Form<ContactForm>,
 ) -> Response {
     // Only a public post or page that has a contact form takes messages.
-    let found = posts::with_contact_form(&state.pool, form.page).await;
-    let Some((slug, is_page, title)) = found else {
+    let found = posts::find_contact_form_page(&state.pool, form.page).await;
+    let Some(page) = found else {
         return StatusCode::NOT_FOUND.into_response();
     };
     let site = settings::load(&state.pool).await;
-    let path = if is_page && site.home_page == Some(form.page) {
+    let path = if page.is_page && site.home_page == Some(form.page) {
         "/".to_string()
     } else {
-        post_path(&slug, is_page)
+        post_path(&page.slug, page.is_page)
     };
     let back = |code: &str| Redirect::to(&format!("{path}?contact={code}#contact")).into_response();
 
@@ -179,25 +179,25 @@ pub async fn submit(
     if !valid {
         return back("invalid");
     }
-    if !super::allow_from(&state, peer, &headers) {
+    if !super::is_within_rate_limit(&state, peer, &headers) {
         return back("slow");
     }
 
-    let saved = messages::add(&state.pool, form.page, name, email, message).await;
+    let saved = messages::create(&state.pool, form.page, name, email, message).await;
     if let Err(e) = saved {
         tracing::error!("Failed to save a message: {e}");
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     }
 
     crate::app::console::activity_tv(
-        crate::app::console::Kind::Note,
+        crate::app::console::ActivityKind::Note,
         "A visitor sent a message from “{title}”.",
-        &title,
+        &page.title,
     );
     crate::services::email::notify_new_message(
         &state,
         crate::services::email::NewMessage {
-            page_title: title,
+            page_title: page.title,
             name: name.to_string(),
             email: email.to_string(),
             text: message.to_string(),

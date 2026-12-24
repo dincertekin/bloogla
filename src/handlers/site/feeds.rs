@@ -1,6 +1,10 @@
 //! Machine-readable addresses: RSS feed, sitemap, robots.txt, favicon and
 //! the health check.
 
+use axum::extract::{Path, State};
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Redirect, Response};
+
 use crate::app::models::Post;
 use crate::app::state::AppState;
 use crate::content::text::{escape_html, to_iso8601, to_rfc2822, url_encode};
@@ -8,10 +12,6 @@ use crate::db::{categories, posts, settings, tags, users};
 use crate::handlers::site::not_found;
 use crate::handlers::site::pages::author_path;
 use crate::server::routes::post_path;
-
-use axum::extract::{Path, State};
-use axum::http::{header, StatusCode};
-use axum::response::{IntoResponse, Redirect, Response};
 
 const XML: [(header::HeaderName, &str); 1] =
     [(header::CONTENT_TYPE, "application/xml; charset=utf-8")];
@@ -24,7 +24,7 @@ const FEED_SIZE: i64 = 20;
 
 /// GET /rss.xml -> RSS 2.0 feed with the full text of the newest posts.
 pub async fn rss(State(state): State<AppState>) -> Response {
-    let posts = posts::newest_listed(&state.pool, FEED_SIZE).await;
+    let posts = posts::list_newest(&state.pool, FEED_SIZE).await;
     let site = settings::load(&state.pool).await;
     let description = if site.blog_description.is_empty() {
         site.language
@@ -39,10 +39,10 @@ pub async fn rss(State(state): State<AppState>) -> Response {
 /// GET /tag/:slug/rss.xml -> The same feed with only the posts of one tag,
 /// for readers who follow a single topic.
 pub async fn tag_rss(State(state): State<AppState>, Path(slug): Path<String>) -> Response {
-    let Some(tag) = tags::find_listed_by_slug(&state.pool, &slug).await else {
+    let Some(tag) = tags::find_public_by_slug(&state.pool, &slug).await else {
         return not_found(&state).await;
     };
-    let posts = posts::newest_listed_with_tag(&state.pool, tag.id, FEED_SIZE).await;
+    let posts = posts::list_newest_with_tag(&state.pool, tag.id, FEED_SIZE).await;
     let site = settings::load(&state.pool).await;
     let title = format!("{} · {}", tag.name, site.blog_name);
     let description = site
@@ -66,10 +66,10 @@ pub fn tag_feed_path(slug: &str) -> String {
 
 /// GET /category/:slug/rss.xml -> The feed of one category.
 pub async fn category_rss(State(state): State<AppState>, Path(slug): Path<String>) -> Response {
-    let Some(category) = categories::find_listed_by_slug(&state.pool, &slug).await else {
+    let Some(category) = categories::find_public_by_slug(&state.pool, &slug).await else {
         return not_found(&state).await;
     };
-    let posts = posts::newest_listed_in_category(&state.pool, category.id, FEED_SIZE).await;
+    let posts = posts::list_newest_in_category(&state.pool, category.id, FEED_SIZE).await;
     let site = settings::load(&state.pool).await;
     let title = format!("{} · {}", category.name, site.blog_name);
     let description = site.language.tv2(
@@ -107,10 +107,10 @@ async fn feed(
     for post in posts {
         let item_title = escape_html(&post.title);
         let link = escape_html(&format!("{base_url}{}", post_path(&post.slug, false)));
-        let summary = escape_html(&post.summary_or_beginning(300));
+        let summary = escape_html(&post.summary_or_excerpt(300));
         let pub_date = escape_html(&to_rfc2822(&post.published_at));
         // Feed readers show the whole post; root-relative links must become absolute.
-        let mut html = crate::content::absolute_links(
+        let mut html = crate::content::make_links_absolute(
             &crate::content::render(state, &post.content).await,
             base_url,
         );
@@ -151,50 +151,57 @@ async fn feed(
 
 /// GET /sitemap.xml -> Every public post and page, for search engines.
 pub async fn sitemap(State(state): State<AppState>) -> Response {
-    let rows = posts::for_sitemap(&state.pool).await;
+    let entries = posts::list_for_sitemap(&state.pool).await;
     let updated = posts::updated_dates(&state.pool).await;
 
     let base_url = &state.config.base_url;
     let mut urls = format!(
-        r#"<url>
+        r"<url>
             <loc>{base_url}</loc>
             <priority>1.0</priority>
-        </url>"#
+        </url>"
     );
     // A home page is listed as the site itself (above), and the posts
     // have their own list at /blog.
     let home_page = settings::load(&state.pool)
         .await
         .home_page
-        .filter(|home| rows.iter().any(|(id, ..)| id == home));
+        .filter(|home| entries.iter().any(|entry| entry.id == *home));
     if home_page.is_some() {
         urls.push_str(&format!(
-            r#"<url>
+            r"<url>
                 <loc>{base_url}/blog</loc>
                 <priority>0.9</priority>
-            </url>"#
+            </url>"
         ));
     }
-    for (id, slug, is_page, published_at) in rows {
-        if home_page == Some(id) {
+    for entry in entries {
+        if home_page == Some(entry.id) {
             continue;
         }
-        let loc = escape_html(&format!("{base_url}{}", post_path(&slug, is_page)));
-        let changed_at = updated.get(&id).unwrap_or(&published_at).max(&published_at);
+        let loc = escape_html(&format!(
+            "{base_url}{}",
+            post_path(&entry.slug, entry.is_page)
+        ));
+        let published_at = &entry.published_at;
+        let changed_at = updated
+            .get(&entry.id)
+            .unwrap_or(published_at)
+            .max(published_at);
         let lastmod = changed_at.get(..10).unwrap_or_default();
         urls.push_str(&format!(
-            r#"<url>
+            r"<url>
                 <loc>{loc}</loc>
                 <lastmod>{lastmod}</lastmod>
                 <priority>0.8</priority>
-            </url>"#
+            </url>"
         ));
     }
 
     // Categories are the site's sections, and writers have their own pages:
     // both are worth finding on their own.
-    let sections = categories::listed(&state.pool).await;
-    let authors = users::listed_authors(&state.pool).await;
+    let sections = categories::list_public(&state.pool).await;
+    let authors = users::list_public_authors(&state.pool).await;
     let paths = sections
         .iter()
         .map(|category| format!("/category/{}", url_encode(&category.slug)))
@@ -202,10 +209,10 @@ pub async fn sitemap(State(state): State<AppState>) -> Response {
     for path in paths {
         let loc = escape_html(&format!("{base_url}{path}"));
         urls.push_str(&format!(
-            r#"<url>
+            r"<url>
                 <loc>{loc}</loc>
                 <priority>0.6</priority>
-            </url>"#
+            </url>"
         ));
     }
 
@@ -228,12 +235,12 @@ pub async fn news_sitemap(State(state): State<AppState>) -> Response {
     let base_url = &state.config.base_url;
     let name = escape_html(&site.blog_name);
     let language = site.language.code();
-    let urls: String = posts::for_news_sitemap(&state.pool)
+    let urls: String = posts::list_for_news_sitemap(&state.pool)
         .await
         .into_iter()
-        .map(|(title, slug, published_at)| {
+        .map(|post| {
             format!(
-                r#"<url>
+                r"<url>
                 <loc>{}</loc>
                 <news:news>
                     <news:publication>
@@ -243,10 +250,10 @@ pub async fn news_sitemap(State(state): State<AppState>) -> Response {
                     <news:publication_date>{}</news:publication_date>
                     <news:title>{}</news:title>
                 </news:news>
-            </url>"#,
-                escape_html(&format!("{base_url}{}", post_path(&slug, false))),
-                to_iso8601(&published_at),
-                escape_html(&title),
+            </url>",
+                escape_html(&format!("{base_url}{}", post_path(&post.slug, false))),
+                to_iso8601(&post.published_at),
+                escape_html(&post.title),
             )
         })
         .collect();

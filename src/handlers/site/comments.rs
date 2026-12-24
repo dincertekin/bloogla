@@ -1,6 +1,15 @@
 //! Reader comments: the form under each post, and the approved comments
 //! shown there. Moderation is in `handlers/admin/comments.rs`.
 
+use std::collections::HashMap;
+use std::net::SocketAddr;
+
+use axum::extract::{ConnectInfo, Path, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Redirect, Response};
+use axum_extra::extract::Form;
+use serde::{Deserialize, Serialize};
+
 use crate::app::state::AppState;
 use crate::content::markdown::excerpt;
 use crate::content::text::{display_date, escape_html};
@@ -9,14 +18,6 @@ use crate::db::posts;
 use crate::db::settings::{self, CommentMode};
 use crate::i18n::Lang;
 use crate::server::routes::post_path;
-
-use axum::extract::{ConnectInfo, Path, State};
-use axum::http::{HeaderMap, StatusCode};
-use axum::response::{IntoResponse, Redirect, Response};
-use axum_extra::extract::Form;
-use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
-use std::net::SocketAddr;
 
 /// Humans take longer than this between opening a post and sending a comment.
 const MIN_SECONDS_TO_WRITE: i64 = 3;
@@ -38,13 +39,13 @@ pub struct PublicComment {
 /// Approved comments on a post, oldest first, each followed by its replies.
 /// Replies to a reply join the same conversation, so there's one level.
 pub async fn approved_for(state: &AppState, post_id: i64, lang: Lang) -> Vec<PublicComment> {
-    let tz = crate::db::settings::load(&state.pool).await.timezone;
+    let tz = settings::load(&state.pool).await.timezone;
     // Every comment's name, and the comment its conversation started with. A
     // reply always comes after what it answers, so that one is known already.
     // (If it was deleted or isn't approved, the reply stands on its own.)
     let mut seen: HashMap<i64, (String, i64)> = HashMap::new();
     let mut list = Vec::new();
-    for comment in comments::approved_on(&state.pool, post_id).await {
+    for comment in comments::list_approved_for_post(&state.pool, post_id).await {
         let answers = comment.parent_id.and_then(|parent| seen.get(&parent));
         let (reply_to, start) = match answers {
             Some((name, start)) => (Some(name.clone()), *start),
@@ -111,7 +112,7 @@ pub async fn submit(
     Form(form): Form<CommentForm>,
 ) -> Response {
     let mode = settings::load(&state.pool).await.comments;
-    let post_id = posts::public_post_id(&state.pool, &slug).await;
+    let post_id = posts::find_public_post_id(&state.pool, &slug).await;
     let (Some(post_id), false) = (post_id, mode == CommentMode::Off) else {
         return StatusCode::NOT_FOUND.into_response();
     };
@@ -140,7 +141,7 @@ pub async fn submit(
         return back("?comment=invalid", "comments");
     }
 
-    if !super::allow_from(&state, peer, &headers) {
+    if !super::is_within_rate_limit(&state, peer, &headers) {
         return back("?comment=slow", "comments");
     }
 
@@ -163,7 +164,7 @@ pub async fn submit(
         created_at: None,
         parent_id,
     };
-    let id = match comments::add(&state.pool, &comment).await {
+    let id = match comments::create(&state.pool, &comment).await {
         Ok(id) => id,
         Err(e) => {
             tracing::error!("Failed to save comment: {e}");
@@ -172,9 +173,9 @@ pub async fn submit(
     };
 
     if needs_review {
-        let title = posts::title_of(&state.pool, post_id).await;
+        let title = posts::find_title(&state.pool, post_id).await;
         crate::app::console::activity_tv(
-            crate::app::console::Kind::Note,
+            crate::app::console::ActivityKind::Note,
             "A comment is waiting for approval on “{title}”.",
             &title,
         );

@@ -2,26 +2,24 @@
 //! short videos, and the chooser inside the post editor. The files themselves
 //! are checked in `services/images.rs` and `services/videos.rs`.
 
-use crate::app::models::{CurrentUser, Media};
-use crate::app::state::AppState;
-use crate::db::{media, settings};
-use crate::i18n::Lang;
-use crate::services::images::{add_image, MAX_UPLOAD_BYTES, UPLOAD_DIR};
-use crate::services::videos;
+use std::path::PathBuf;
 
 use askama::Template;
 use axum::extract::multipart::Field;
 use axum::extract::{Extension, Multipart, Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Redirect, Response};
-use std::path::PathBuf;
+
+use crate::app::models::{CurrentUser, Media};
+use crate::app::state::AppState;
+use crate::db::{media, settings};
+use crate::i18n::Lang;
+use crate::services::images::{MAX_UPLOAD_BYTES, UPLOAD_DIR, add_image};
+use crate::services::media_error::MediaError;
+use crate::services::videos;
 
 /// The largest upload of several files together (two videos fit).
 pub const MAX_UPLOAD_REQUEST_BYTES: usize = 10 * MAX_UPLOAD_BYTES;
-
-/// Why an upload was refused (English; `lang.t` translates them).
-const TOO_LARGE: &str = "larger than 20 MB: save it smaller and upload it again";
-const UPLOAD_CUT_SHORT: &str = "the upload didn't finish: please try again";
 
 /// Media library page template.
 #[derive(Template)]
@@ -132,7 +130,7 @@ async fn media_of_kind(state: &AppState, videos: bool) -> Vec<MediaView> {
 }
 
 async fn all_media(state: &AppState) -> Vec<MediaView> {
-    media::all(&state.pool)
+    media::list(&state.pool)
         .await
         .into_iter()
         .map(MediaView::from)
@@ -242,7 +240,7 @@ async fn receive_uploads(state: &AppState, lang: Lang, mut multipart: Multipart)
                 Ok(None) => finished = true,
                 Err(e) => {
                     tracing::warn!("Upload stopped: {e}");
-                    refused = Some(UPLOAD_CUT_SHORT);
+                    refused = Some(MediaError::Interrupted);
                     finished = true;
                 }
             }
@@ -253,17 +251,17 @@ async fn receive_uploads(state: &AppState, lang: Lang, mut multipart: Multipart)
                     Ok(temporary) => {
                         videos::add_video(state, &original_name, &temporary, kind).await
                     }
-                    Err(reason) => Err(reason.to_string()),
+                    Err(reason) => Err(reason),
                 };
                 if let Err(e) = saved {
-                    errors.push(format!("{original_name}: {}", lang.t_owned(&e)));
+                    errors.push(format!("{original_name}: {}", lang.t(e.message())));
                 }
                 continue;
             }
             if videos::looks_like_mp4_family(&data) {
                 errors.push(format!(
                     "{original_name}: {}",
-                    lang.t_owned(&videos::not_a_video())
+                    lang.t(MediaError::NotAVideo.message())
                 ));
                 continue;
             }
@@ -272,23 +270,23 @@ async fn receive_uploads(state: &AppState, lang: Lang, mut multipart: Multipart)
         // so one huge file is refused without filling the memory, and the
         // others still go in. (The first piece can be big too.)
         if data.len() > MAX_UPLOAD_BYTES {
-            refused = refused.or(Some(TOO_LARGE));
+            refused = refused.or(Some(MediaError::ImageTooLarge));
         }
         while refused.is_none() && !finished {
             match field.chunk().await {
                 Ok(Some(chunk)) if data.len() + chunk.len() > MAX_UPLOAD_BYTES => {
-                    refused = Some(TOO_LARGE);
+                    refused = Some(MediaError::ImageTooLarge);
                 }
                 Ok(Some(chunk)) => data.extend_from_slice(&chunk),
                 Ok(None) => finished = true,
                 Err(e) => {
                     tracing::warn!("Upload stopped: {e}");
-                    refused = Some(UPLOAD_CUT_SHORT);
+                    refused = Some(MediaError::Interrupted);
                 }
             }
         }
         if let Some(reason) = refused {
-            errors.push(format!("{original_name}: {}", lang.t(reason)));
+            errors.push(format!("{original_name}: {}", lang.t(reason.message())));
             continue;
         }
         if data.is_empty() {
@@ -296,7 +294,7 @@ async fn receive_uploads(state: &AppState, lang: Lang, mut multipart: Multipart)
         }
 
         if let Err(e) = add_image(state, &original_name, data).await {
-            errors.push(format!("{original_name}: {}", lang.t_owned(&e)));
+            errors.push(format!("{original_name}: {}", lang.t(e.message())));
         }
     }
 
@@ -310,7 +308,7 @@ async fn receive_video(
     field: &mut Field<'_>,
     start: Vec<u8>,
     finished: bool,
-) -> Result<PathBuf, &'static str> {
+) -> Result<PathBuf, MediaError> {
     use tokio::io::AsyncWriteExt;
 
     // A dot first and a random name: never listed, and nobody can guess it
@@ -320,34 +318,30 @@ async fn receive_video(
     let result = async {
         tokio::fs::create_dir_all(UPLOAD_DIR)
             .await
-            .map_err(|_| "could not save file")?;
+            .map_err(|_| MediaError::Save)?;
         let mut file = tokio::fs::File::create(&temporary)
             .await
-            .map_err(|_| "could not save file")?;
-        file.write_all(&start)
-            .await
-            .map_err(|_| "could not save file")?;
+            .map_err(|_| MediaError::Save)?;
+        file.write_all(&start).await.map_err(|_| MediaError::Save)?;
         let mut size = start.len() as u64;
         if size > videos::MAX_VIDEO_BYTES {
-            return Err(videos::VIDEO_TOO_LARGE);
+            return Err(MediaError::VideoTooLarge);
         }
         // Nothing more to read when the whole file came in the first piece.
         let mut next = if finished {
             None
         } else {
-            field.chunk().await.map_err(|_| UPLOAD_CUT_SHORT)?
+            field.chunk().await.map_err(|_| MediaError::Interrupted)?
         };
         while let Some(chunk) = next {
             size += chunk.len() as u64;
             if size > videos::MAX_VIDEO_BYTES {
-                return Err(videos::VIDEO_TOO_LARGE);
+                return Err(MediaError::VideoTooLarge);
             }
-            file.write_all(&chunk)
-                .await
-                .map_err(|_| "could not save file")?;
-            next = field.chunk().await.map_err(|_| UPLOAD_CUT_SHORT)?;
+            file.write_all(&chunk).await.map_err(|_| MediaError::Save)?;
+            next = field.chunk().await.map_err(|_| MediaError::Interrupted)?;
         }
-        file.flush().await.map_err(|_| "could not save file")
+        file.flush().await.map_err(|_| MediaError::Save)
     }
     .await;
     match result {

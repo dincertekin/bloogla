@@ -1,7 +1,8 @@
 //! The contact form (`[contact-form]`) and Admin → Messages.
 
-use super::TestSite;
 use axum::http::StatusCode;
+
+use super::TestSite;
 
 /// A site with a published "Contact" page holding a form; gives the page's id.
 async fn site_with_a_contact_page() -> (TestSite, i64) {
@@ -153,11 +154,12 @@ async fn a_message_needs_a_name_an_email_and_some_text() {
         let sent = send(&mut site, id, &fields).await;
         assert_eq!(sent.location(), "/contact?contact=invalid#contact");
     }
-    assert!(site
-        .get("/contact?contact=invalid")
-        .await
-        .body
-        .contains("Please fill in your name, your email address and a message"));
+    assert!(
+        site.get("/contact?contact=invalid")
+            .await
+            .body
+            .contains("Please fill in your name, your email address and a message")
+    );
     assert_eq!(message_count(&site).await, 0);
 }
 

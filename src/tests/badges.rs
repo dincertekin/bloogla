@@ -31,11 +31,13 @@ async fn the_menu_counts_comments_waiting_for_approval() {
 #[tokio::test]
 async fn admins_hear_about_a_new_version() {
     let mut site = TestSite::with_owner().await;
-    assert!(!site
-        .get("/admin")
-        .await
-        .body
-        .contains("is available. You have"));
+    assert!(
+        !site
+            .get("/admin")
+            .await
+            .body
+            .contains("is available. You have")
+    );
 
     // What the daily check stores when GitHub has a newer release.
     *site.newer_release.write().unwrap() = Some(Release {

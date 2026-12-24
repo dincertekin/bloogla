@@ -4,19 +4,19 @@
 //! a calm start screen, short lines for things that matter ("A comment is
 //! waiting"), and plain-language problems. Started by a server (Docker,
 //! systemd, output going to a file), it writes ordinary log lines instead,
-//! which hosting tools understand. [`for_a_person`] decides which.
+//! which hosting tools understand. [`is_interactive`] decides which.
 //!
 //! Everything here is translated into the site's language.
-
-use crate::i18n::Lang;
 
 use std::io::{IsTerminal, Write};
 use std::path::Path;
 use std::sync::OnceLock;
 
+use crate::i18n::Lang;
+
 /// True when a person is watching: the output is a terminal window and
 /// nobody asked for plain logs with `BLOOGLA_LOG` or `BLOOGLA_LOG_FORMAT`.
-pub fn for_a_person() -> bool {
+pub fn is_interactive() -> bool {
     static ANSWER: OnceLock<bool> = OnceLock::new();
     *ANSWER.get_or_init(|| {
         std::io::stderr().is_terminal()
@@ -56,7 +56,7 @@ fn dim(text: &str) -> String {
 
 /// What kind of news a line is, shown as a small mark in front of it.
 #[derive(Clone, Copy)]
-pub enum Kind {
+pub enum ActivityKind {
     /// Something finished well: ✓
     Done,
     /// Worth knowing: •
@@ -65,14 +65,14 @@ pub enum Kind {
     Problem,
 }
 
-impl Kind {
+impl ActivityKind {
     fn mark(self) -> String {
         // Windows console fonts have √ but not always ✓.
         let check = if cfg!(windows) { "√" } else { "✓" };
         match self {
-            Kind::Done => paint("32", check),
-            Kind::Note => paint("2", "•"),
-            Kind::Problem => paint("33", "!"),
+            ActivityKind::Done => paint("32", check),
+            ActivityKind::Note => paint("2", "•"),
+            ActivityKind::Problem => paint("33", "!"),
         }
     }
 }
@@ -81,11 +81,12 @@ impl Kind {
 
 /// One line of news while the site runs: `10:42  ✓ Daily backup saved.`
 /// Servers get an ordinary log line instead.
-pub fn activity(kind: Kind, text: &str) {
-    if !for_a_person() {
-        match kind {
-            Kind::Problem => tracing::warn!("{text}"),
-            _ => tracing::info!("{text}"),
+pub fn activity(kind: ActivityKind, text: &str) {
+    if !is_interactive() {
+        if let ActivityKind::Problem = kind {
+            tracing::warn!("{text}");
+        } else {
+            tracing::info!("{text}");
         }
         return;
     }
@@ -94,12 +95,12 @@ pub fn activity(kind: Kind, text: &str) {
 }
 
 /// Translated activity lines, for code that doesn't have a language at hand.
-pub fn activity_t(kind: Kind, english: &'static str) {
+pub fn activity_t(kind: ActivityKind, english: &'static str) {
     activity(kind, lang().t(english));
 }
 
 /// Like [`activity_t`] with one `{placeholder}`.
-pub fn activity_tv(kind: Kind, english: &'static str, value: impl std::fmt::Display) {
+pub fn activity_tv(kind: ActivityKind, english: &'static str, value: impl std::fmt::Display) {
     activity(kind, &lang().tv(english, value));
 }
 
@@ -115,8 +116,8 @@ pub struct StartScreen<'a> {
 
 /// The start screen (servers get two log lines instead). On a fresh site on
 /// a desktop computer, the setup page also opens in the browser.
-pub fn start_screen(screen: StartScreen) {
-    if !for_a_person() {
+pub fn start_screen(screen: &StartScreen) {
+    if !is_interactive() {
         tracing::info!("Your site is running at {}", screen.site_url);
         return;
     }
@@ -143,7 +144,7 @@ pub fn start_screen(screen: StartScreen) {
     ));
     out.push_str(&format!(
         "  {} {}\n\n",
-        Kind::Done.mark(),
+        ActivityKind::Done.mark(),
         bold(lang.t("Your site is running"))
     ));
     out.push_str(&row(labels[0], screen.site_url));
@@ -176,7 +177,7 @@ pub fn start_screen(screen: StartScreen) {
 
 /// Said when Ctrl+C (or the system) asks Bloogla to stop.
 pub fn stopping() {
-    if for_a_person() {
+    if is_interactive() {
         eprintln!("\n  {}", dim(lang().t("Stopping…")));
     } else {
         tracing::info!("Shutting down");
@@ -185,10 +186,10 @@ pub fn stopping() {
 
 /// Said once everything is saved and closed.
 pub fn stopped() {
-    if for_a_person() {
+    if is_interactive() {
         eprintln!(
             "  {} {}\n",
-            Kind::Done.mark(),
+            ActivityKind::Done.mark(),
             lang().t("Bloogla stopped. Your site is offline until you start it again.")
         );
     } else {
@@ -198,15 +199,15 @@ pub fn stopped() {
 
 /// A problem that stops Bloogla, said plainly. On Windows the window would
 /// close at once (it was opened by double-clicking), so it waits for Enter.
-pub fn failed(message: &str) {
-    if !for_a_person() {
+pub fn report_failure(message: &str) {
+    if !is_interactive() {
         eprintln!("Error: {message}");
         return;
     }
     let lang = lang();
     eprintln!(
         "\n  {} {}\n\n    {message}\n",
-        Kind::Problem.mark(),
+        ActivityKind::Problem.mark(),
         bold(lang.t("Bloogla couldn't continue"))
     );
     if cfg!(windows) {
@@ -240,7 +241,7 @@ pub fn open_in_browser(url: &str) -> bool {
 }
 
 /// Turn a failure to listen on a port into words a person understands.
-pub fn port_problem(port: u16, error: &std::io::Error) -> String {
+pub fn describe_port_error(port: u16, error: &std::io::Error) -> String {
     let lang = lang();
     match error.kind() {
         std::io::ErrorKind::AddrInUse => lang.tv2(
@@ -273,7 +274,12 @@ where
         event: &tracing::Event<'_>,
     ) -> std::fmt::Result {
         let time = chrono::Local::now().format("%H:%M").to_string();
-        write!(writer, "  {}  {} ", dim(&time), Kind::Problem.mark())?;
+        write!(
+            writer,
+            "  {}  {} ",
+            dim(&time),
+            ActivityKind::Problem.mark()
+        )?;
         ctx.field_format().format_fields(writer.by_ref(), event)?;
         writeln!(writer)
     }

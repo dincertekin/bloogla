@@ -15,7 +15,7 @@ const DIGITS: u32 = 6;
 const ALLOWED_DRIFT: i64 = 1;
 
 /// A new random secret key (160 bits, as authenticator apps expect).
-pub fn new_secret() -> Vec<u8> {
+pub fn generate_secret() -> Vec<u8> {
     use rand::Rng;
     let mut key = vec![0u8; 20];
     rand::rng().fill_bytes(&mut key);
@@ -23,6 +23,7 @@ pub fn new_secret() -> Vec<u8> {
 }
 
 /// The code for one 30-second time step.
+#[expect(clippy::expect_used, reason = "HMAC accepts any key length")]
 fn code_at(secret: &[u8], step: u64) -> u32 {
     let mut mac = Hmac::<Sha1>::new_from_slice(secret).expect("HMAC accepts any key length");
     mac.update(&step.to_be_bytes());
@@ -104,7 +105,7 @@ fn base32(bytes: &[u8]) -> String {
     let mut out = String::new();
     let (mut buffer, mut bits) = (0u32, 0u32);
     for &byte in bytes {
-        buffer = (buffer << 8) | byte as u32;
+        buffer = (buffer << 8) | u32::from(byte);
         bits += 8;
         while bits >= 5 {
             out.push(ALPHABET[((buffer >> (bits - 5)) & 31) as usize] as char);

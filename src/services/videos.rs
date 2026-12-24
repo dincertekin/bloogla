@@ -5,21 +5,16 @@
 //! converter (ffmpeg), far bigger than Bloogla itself. Long videos belong on
 //! YouTube or Vimeo.
 
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::Path;
+
+use super::media_error::MediaError;
 use crate::app::state::AppState;
 use crate::db::media::{self, NewMedia};
 use crate::services::images::UPLOAD_DIR;
 
-use std::io::{Read, Seek, SeekFrom, Write};
-use std::path::Path;
-
 /// The largest video accepted.
 pub const MAX_VIDEO_BYTES: u64 = 100 * 1024 * 1024;
-
-/// Why a video was refused (English; `lang.t_owned` translates them).
-pub const VIDEO_TOO_LARGE: &str =
-    "a video larger than 100 MB: make it shorter, or post it on YouTube or Vimeo";
-const NOT_A_VIDEO: &str = "not a supported video: save it as MP4 or WebM";
-const UNREADABLE: &str = "could not read video";
 
 /// What kind of video a file is, from its first bytes: `(extension, type)`.
 /// `None` for anything else (pictures included).
@@ -62,33 +57,33 @@ fn is_webm(start: &[u8]) -> bool {
 }
 
 /// Add a video saved at `temporary` (in `uploads/`) to the media library,
-/// under a random name. Gives back its file name, or why it was refused
-/// (English, for `lang.t_owned`). The temporary file is gone either way.
+/// under a random name. Gives back its file name, or why it was refused.
+/// The temporary file is gone either way.
 pub async fn add_video(
     state: &AppState,
     original_name: &str,
     temporary: &Path,
     (extension, mime_type): (&'static str, &'static str),
-) -> Result<String, String> {
+) -> Result<String, MediaError> {
     let checked = if extension == "mp4" {
         let path = temporary.to_path_buf();
-        tokio::task::spawn_blocking(move || hide_mp4_metadata(&path))
+        tokio::task::spawn_blocking(move || erase_mp4_metadata(&path))
             .await
-            .unwrap_or(Err(UNREADABLE))
+            .unwrap_or(Err(MediaError::UnreadableVideo))
     } else {
         Ok(())
     };
     let size = tokio::fs::metadata(temporary).await.map(|m| m.len());
     let (Ok(()), Ok(size)) = (checked, size) else {
         let _ = tokio::fs::remove_file(temporary).await;
-        return Err(UNREADABLE.to_string());
+        return Err(MediaError::UnreadableVideo);
     };
 
     let filename = format!("{}.{extension}", crate::app::security::random_hex(12));
     if let Err(e) = tokio::fs::rename(temporary, Path::new(UPLOAD_DIR).join(&filename)).await {
         tracing::warn!("Upload failed: {e}");
         let _ = tokio::fs::remove_file(temporary).await;
-        return Err("could not save file".to_string());
+        return Err(MediaError::Save);
     }
     let original_name: String = original_name.chars().take(200).collect();
     let new_media = NewMedia {
@@ -101,17 +96,12 @@ pub async fn add_video(
         width: None,
         height: None,
     };
-    if let Err(e) = media::add(&state.pool, &new_media).await {
+    if let Err(e) = media::create(&state.pool, &new_media).await {
         tracing::error!("Failed to record upload: {e}");
         let _ = tokio::fs::remove_file(Path::new(UPLOAD_DIR).join(&filename)).await;
-        return Err("could not save to the media library".to_string());
+        return Err(MediaError::Library);
     }
     Ok(filename)
-}
-
-/// The refusal for something that isn't an MP4 or WebM.
-pub fn not_a_video() -> String {
-    NOT_A_VIDEO.to_string()
 }
 
 /// Where an MP4 was filmed, the phone it was filmed with and similar notes
@@ -124,45 +114,54 @@ pub fn not_a_video() -> String {
 /// An MP4 is a list of boxes: a 4-byte size, a 4-letter name, then the box's
 /// data. `moov` (the description of the video) holds `trak` boxes (one per
 /// track), and both may hold `udta` and `meta`.
-fn hide_mp4_metadata(path: &Path) -> Result<(), &'static str> {
+fn erase_mp4_metadata(path: &Path) -> Result<(), MediaError> {
     /// `moov` is read into memory; a real one is a few megabytes at most.
     const MAX_MOOV_BYTES: u64 = 32 * 1024 * 1024;
     let mut file = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
         .open(path)
-        .map_err(|_| UNREADABLE)?;
-    let length = file.metadata().map_err(|_| UNREADABLE)?.len();
+        .map_err(|_| MediaError::UnreadableVideo)?;
+    let length = file
+        .metadata()
+        .map_err(|_| MediaError::UnreadableVideo)?
+        .len();
     let (mut at, mut found_moov) = (0u64, false);
     while at < length {
         let (header, size, name) = box_header_at(&mut file, at, length)?;
         match &name {
             b"moov" => {
                 if size > MAX_MOOV_BYTES {
-                    return Err(UNREADABLE);
+                    return Err(MediaError::UnreadableVideo);
                 }
                 let mut moov = vec![0; size as usize];
-                file.seek(SeekFrom::Start(at)).map_err(|_| UNREADABLE)?;
-                file.read_exact(&mut moov).map_err(|_| UNREADABLE)?;
-                hide_in(&mut moov[header as usize..], 0)?;
-                file.seek(SeekFrom::Start(at)).map_err(|_| UNREADABLE)?;
-                file.write_all(&moov).map_err(|_| UNREADABLE)?;
+                file.seek(SeekFrom::Start(at))
+                    .map_err(|_| MediaError::UnreadableVideo)?;
+                file.read_exact(&mut moov)
+                    .map_err(|_| MediaError::UnreadableVideo)?;
+                erase_metadata_boxes(&mut moov[header as usize..], 0)?;
+                file.seek(SeekFrom::Start(at))
+                    .map_err(|_| MediaError::UnreadableVideo)?;
+                file.write_all(&moov)
+                    .map_err(|_| MediaError::UnreadableVideo)?;
                 found_moov = true;
             }
             b"udta" | b"meta" => {
                 if size > MAX_MOOV_BYTES {
-                    return Err(UNREADABLE);
+                    return Err(MediaError::UnreadableVideo);
                 }
                 let mut blank = vec![0; size as usize];
                 blank[..header as usize].copy_from_slice(&header_bytes(header, size));
-                file.seek(SeekFrom::Start(at)).map_err(|_| UNREADABLE)?;
-                file.write_all(&blank).map_err(|_| UNREADABLE)?;
+                file.seek(SeekFrom::Start(at))
+                    .map_err(|_| MediaError::UnreadableVideo)?;
+                file.write_all(&blank)
+                    .map_err(|_| MediaError::UnreadableVideo)?;
             }
             _ => {}
         }
         at += size;
     }
-    found_moov.then_some(()).ok_or(UNREADABLE)
+    found_moov.then_some(()).ok_or(MediaError::UnreadableVideo)
 }
 
 /// The header of a `free` box `size` bytes long, as long as the one it
@@ -181,15 +180,16 @@ fn box_header_at(
     file: &mut std::fs::File,
     at: u64,
     length: u64,
-) -> Result<(u64, u64, [u8; 4]), &'static str> {
+) -> Result<(u64, u64, [u8; 4]), MediaError> {
     let mut head = [0u8; 16];
     let available = (length - at).min(16) as usize;
     if available < 8 {
-        return Err(UNREADABLE);
+        return Err(MediaError::UnreadableVideo);
     }
-    file.seek(SeekFrom::Start(at)).map_err(|_| UNREADABLE)?;
+    file.seek(SeekFrom::Start(at))
+        .map_err(|_| MediaError::UnreadableVideo)?;
     file.read_exact(&mut head[..available])
-        .map_err(|_| UNREADABLE)?;
+        .map_err(|_| MediaError::UnreadableVideo)?;
     let name = [head[4], head[5], head[6], head[7]];
     let (header, size) = match u32::from_be_bytes([head[0], head[1], head[2], head[3]]) {
         0 => (8, length - at),
@@ -198,18 +198,18 @@ fn box_header_at(
             wide.copy_from_slice(&head[8..16]);
             (16, u64::from_be_bytes(wide))
         }
-        1 => return Err(UNREADABLE),
+        1 => return Err(MediaError::UnreadableVideo),
         size => (8, u64::from(size)),
     };
     if size < header || size > length - at {
-        return Err(UNREADABLE);
+        return Err(MediaError::UnreadableVideo);
     }
     Ok((header, size, name))
 }
 
 /// Rename the `udta` and `meta` boxes among `boxes` (and inside its `trak`
 /// boxes) to `free`. `depth` stops files built to nest forever.
-fn hide_in(boxes: &mut [u8], depth: u8) -> Result<(), &'static str> {
+fn erase_metadata_boxes(boxes: &mut [u8], depth: u8) -> Result<(), MediaError> {
     if depth > 2 {
         return Ok(());
     }
@@ -219,17 +219,17 @@ fn hide_in(boxes: &mut [u8], depth: u8) -> Result<(), &'static str> {
         let size = rest
             .get(0..4)
             .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize)
-            .ok_or(UNREADABLE)?;
+            .ok_or(MediaError::UnreadableVideo)?;
         // Boxes inside `moov` are small: no 64-bit or "to the end" sizes.
         if size < 8 || size > rest.len() {
-            return Err(UNREADABLE);
+            return Err(MediaError::UnreadableVideo);
         }
         match &rest[4..8] {
             b"udta" | b"meta" => {
                 boxes[at + 4..at + 8].copy_from_slice(b"free");
                 boxes[at + 8..at + size].fill(0);
             }
-            b"trak" => hide_in(&mut boxes[at + 8..at + size], depth + 1)?,
+            b"trak" => erase_metadata_boxes(&mut boxes[at + 8..at + size], depth + 1)?,
             _ => {}
         }
         at += size;
@@ -299,7 +299,7 @@ pub mod tests {
             crate::app::security::random_hex(6)
         ));
         std::fs::write(&path, &original).unwrap();
-        hide_mp4_metadata(&path).unwrap();
+        erase_mp4_metadata(&path).unwrap();
         let saved = std::fs::read(&path).unwrap();
         std::fs::remove_file(&path).unwrap();
 
@@ -328,7 +328,7 @@ pub mod tests {
             crate::app::security::random_hex(6)
         ));
         std::fs::write(&path, &original).unwrap();
-        hide_mp4_metadata(&path).unwrap();
+        erase_mp4_metadata(&path).unwrap();
         let saved = std::fs::read(&path).unwrap();
         std::fs::remove_file(&path).unwrap();
         assert_eq!(saved.len(), original.len());
@@ -345,7 +345,7 @@ pub mod tests {
             crate::app::security::random_hex(6)
         ));
         std::fs::write(&path, &broken).unwrap();
-        assert!(hide_mp4_metadata(&path).is_err());
+        assert!(erase_mp4_metadata(&path).is_err());
         std::fs::remove_file(&path).unwrap();
     }
 }

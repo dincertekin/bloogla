@@ -1,16 +1,16 @@
 //! Tags: listing, adding and removing them.
 
-use crate::app::models::{CurrentUser, Tag};
-use crate::app::state::AppState;
-use crate::db::{settings, tags};
-use crate::i18n::Lang;
-
 use askama::Template;
 use axum::extract::{Extension, Path, State};
 use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Response};
 use axum_extra::extract::Form;
 use serde::Deserialize;
+
+use crate::app::models::{CurrentUser, Tag};
+use crate::app::state::AppState;
+use crate::db::{settings, tags};
+use crate::i18n::Lang;
 
 /// A tag with the number of posts using it.
 pub struct TagRow {
@@ -45,7 +45,7 @@ pub async fn page(
     State(state): State<AppState>,
     Extension(me): Extension<CurrentUser>,
 ) -> impl IntoResponse {
-    let rows = tags::with_post_counts(&state.pool).await;
+    let rows = tags::list_with_post_counts(&state.pool).await;
     let tags = rows
         .into_iter()
         .map(|(tag, post_count)| TagRow { tag, post_count })

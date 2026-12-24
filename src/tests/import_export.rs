@@ -1,7 +1,8 @@
 //! Settings → Backup: importing a WordPress site, and exporting.
 
-use super::{TestSite, ADMIN_EMAIL};
 use axum::http::StatusCode;
+
+use super::{ADMIN_EMAIL, TestSite};
 
 /// An export from "Ayşe's Kitchen". Its address is this machine, so the
 /// images in it must be refused, never downloaded.
@@ -125,9 +126,10 @@ async fn other_files_are_refused_with_what_to_do() {
         )
         .await;
     assert_eq!(card.status, StatusCode::OK);
-    assert!(card
-        .body
-        .contains("The file is not a WordPress export. In WordPress, use Tools → Export."));
+    assert!(
+        card.body
+            .contains("The file is not a WordPress export. In WordPress, use Tools → Export.")
+    );
 }
 
 #[tokio::test]
@@ -243,10 +245,11 @@ async fn a_wordpress_site_comes_in_with_its_addresses() {
 
     // A backup was saved first.
     let backups = std::fs::read_dir(site.folder.join("data/backups")).unwrap();
-    assert!(backups.flatten().any(|f| f
-        .file_name()
-        .to_string_lossy()
-        .starts_with("before-import-")));
+    assert!(backups.flatten().any(|f| {
+        f.file_name()
+            .to_string_lossy()
+            .starts_with("before-import-")
+    }));
 
     // Old addresses lead to the new ones.
     let old = site.get("/2024/05/lemon-cake/").await;
@@ -330,9 +333,10 @@ async fn the_wordpress_file_brings_everything_back_in() {
 
     let file = site.get("/admin/export/wordpress.xml").await;
     assert_eq!(file.status, StatusCode::OK);
-    assert!(file
-        .header("content-disposition")
-        .starts_with("attachment;"));
+    assert!(
+        file.header("content-disposition")
+            .starts_with("attachment;")
+    );
 
     // Our own reader understands it, like WordPress would.
     let export = crate::services::import::wordpress::read(file.body.as_bytes()).unwrap();
@@ -437,7 +441,9 @@ async fn the_import_card_opened_in_the_browser_leads_to_its_tab() {
     let opened = site.get("/admin/import").await;
     assert_eq!(opened.status, StatusCode::SEE_OTHER);
     assert_eq!(opened.location(), "/admin/settings#import-export");
-    assert!(import_card(&mut site)
-        .await
-        .contains("Choose WordPress file"));
+    assert!(
+        import_card(&mut site)
+            .await
+            .contains("Choose WordPress file")
+    );
 }

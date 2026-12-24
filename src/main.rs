@@ -30,7 +30,7 @@ async fn main() {
     #[cfg(debug_assertions)]
     run_in_main_folder_of_source();
     if let Err(e) = command.run().await {
-        app::console::failed(&e.to_string());
+        app::console::report_failure(&e.to_string());
         std::process::exit(1);
     }
 }

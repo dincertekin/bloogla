@@ -1,7 +1,8 @@
 //! Pages kept in memory for visitors: what's kept, and when it's forgotten.
 
-use super::TestSite;
 use axum::http::StatusCode;
+
+use super::TestSite;
 
 #[tokio::test]
 async fn visitors_get_a_kept_page_until_something_changes() {
@@ -19,11 +20,12 @@ async fn visitors_get_a_kept_page_until_something_changes() {
 
     // Signed-in people and searches always get a page drawn for them.
     assert!(site.get("/").await.body.contains("Changed quietly"));
-    assert!(site
-        .get_as_visitor("/search?q=changed")
-        .await
-        .body
-        .contains("Changed quietly"));
+    assert!(
+        site.get_as_visitor("/search?q=changed")
+            .await
+            .body
+            .contains("Changed quietly")
+    );
 
     // Any change made in Bloogla forgets every kept page.
     site.publish("Second post", "published").await;
@@ -99,9 +101,10 @@ async fn private_and_one_off_pages_are_never_kept() {
         .execute(&site.pool)
         .await
         .unwrap();
-    assert!(site
-        .get_as_visitor("/post/hello?comment=pending")
-        .await
-        .body
-        .contains("Changed quietly"));
+    assert!(
+        site.get_as_visitor("/post/hello?comment=pending")
+            .await
+            .body
+            .contains("Changed quietly")
+    );
 }

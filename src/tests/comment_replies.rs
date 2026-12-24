@@ -1,7 +1,8 @@
 //! Answering comments: readers under the post, and the owner in the admin.
 
-use super::TestSite;
 use axum::http::StatusCode;
+
+use super::TestSite;
 
 /// Send a comment as a reader; `answers` is the comment it answers, or "".
 async fn comment(site: &mut TestSite, name: &str, answers: &str) {
@@ -63,11 +64,12 @@ async fn replies_show_under_the_comment_they_answer() {
             ("Eva", false)
         ])
     );
-    assert!(site
-        .get("/post/lemon-cake")
-        .await
-        .body
-        .contains("Reply to Cem"));
+    assert!(
+        site.get("/post/lemon-cake")
+            .await
+            .body
+            .contains("Reply to Cem")
+    );
     // Which comment each answers goes along in an export.
     let export = site.get("/admin/export/wordpress.xml").await.body;
     assert!(export.contains("<wp:comment_parent>3</wp:comment_parent>"));
@@ -95,11 +97,12 @@ async fn a_reply_from_the_admin_approves_the_comment_it_answers() {
         .unwrap();
     comment(&mut site, "Ada", "").await;
     assert!(shown(&mut site).await.is_empty());
-    assert!(site
-        .get("/admin/comments")
-        .await
-        .body
-        .contains("Approve and reply"));
+    assert!(
+        site.get("/admin/comments")
+            .await
+            .body
+            .contains("Approve and reply")
+    );
 
     let empty = site
         .post("/admin/comments/1/reply", &[("content", "  ")])

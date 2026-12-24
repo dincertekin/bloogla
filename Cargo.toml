@@ -1,7 +1,9 @@
 [package]
 name = "bloogla"
 version = "1.7.0"
-edition = "2021"
+edition = "2024"
+# The oldest Rust that builds Bloogla: what its dependencies need.
+rust-version = "1.89"
 description = "A fast, single-binary blog engine and CMS: a modern WordPress alternative."
 repository = "https://github.com/dincertekin/bloogla"
 license = "MIT"
@@ -94,11 +96,70 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "json", "fmt"]
 # Sending requests to the app in tests without starting a server.
 tower = { version = "0.5", features = ["util"] }
 
+[lints.rust]
+unsafe_code = "forbid"
+unused_qualifications = "warn"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+# A request or an uploaded file must never be able to crash the server.
+# Tests may (see clippy.toml).
+unwrap_used = "warn"
+expect_used = "warn"
+# Pedantic lints that don't fit an application (nobody calls it as a library).
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+# Settings and forms are flat, with a field per option.
+struct_excessive_bools = "allow"
+struct_field_names = "allow"
+# `write!` into a String would need an ignored Result on every line.
+format_push_string = "allow"
+format_collect = "allow"
+# Separate arms may answer the same for different reasons.
+match_same_arms = "allow"
+# File names are Bloogla's own or already in lowercase.
+case_sensitive_file_extension_comparisons = "allow"
+# `assert!(list.is_empty())` reads better in tests.
+assert_is_empty = "allow"
+# Test vectors and `b"moov"`-like names read better as they are.
+unreadable_literal = "allow"
+trivially_copy_pass_by_ref = "allow"
+# Error helpers take the error by value, so they fit in `map_err(helper)`.
+needless_pass_by_value = "allow"
+# Counts and sizes move between SQLite's i64 and Rust's types all the time.
+cast_possible_truncation = "allow"
+cast_possible_wrap = "allow"
+cast_precision_loss = "allow"
+cast_sign_loss = "allow"
+
+# Keeps the target/ folder small: crashes still show the file and line, but a
+# debugger can't show the values of variables.
+[profile.dev]
+debug = "line-tables-only"
+[profile.dev.package."*"]
+debug = false
+
 # Password hashing is slow on purpose; unoptimized (debug) builds make it
 # painfully slow, so it's optimized even in `cargo run` and `cargo test`.
 [profile.dev.package.argon2]
 opt-level = 3
 [profile.dev.package.blake2]
+opt-level = 3
+# The same goes for reading and writing pictures.
+[profile.dev.package.fdeflate]
+opt-level = 3
+[profile.dev.package.flate2]
+opt-level = 3
+[profile.dev.package.image]
+opt-level = 3
+[profile.dev.package.image-webp]
+opt-level = 3
+[profile.dev.package.libwebp-sys]
+opt-level = 3
+[profile.dev.package.png]
+opt-level = 3
+[profile.dev.package.zune-jpeg]
 opt-level = 3
 
 [profile.release]

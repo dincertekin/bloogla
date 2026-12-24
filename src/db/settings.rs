@@ -7,12 +7,13 @@
 //! To add a setting: add a field to [`Settings`], read it in
 //! [`Settings::from_rows`], and save it from the settings page.
 
-use crate::app::models::MenuItem;
-use crate::i18n::Lang;
-
-use sqlx::SqlitePool;
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
+
+use sqlx::SqlitePool;
+
+use crate::app::models::MenuItem;
+use crate::i18n::Lang;
 
 /// How comments work on this site.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

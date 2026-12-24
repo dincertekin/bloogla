@@ -1,10 +1,11 @@
 //! View counts for the Dashboard: per post, per day and per referring site.
 //! Counting itself happens in `handlers/site/analytics.rs`.
 
-use crate::db::or_log;
+use std::collections::HashMap;
 
 use sqlx::SqlitePool;
-use std::collections::HashMap;
+
+use crate::db::unwrap_or_log;
 
 /// A post in the "most viewed" chart.
 #[derive(sqlx::FromRow)]
@@ -14,14 +15,22 @@ pub struct TopPost {
     pub views: i64,
 }
 
-/// Published (or scheduled) posts, drafts, and the views of posts and pages
-/// together, like "Last 30 days" below it. The trash doesn't count.
-pub async fn totals(pool: &SqlitePool) -> (i64, i64, i64) {
-    or_log(
+/// The numbers at the top of the Dashboard. The trash doesn't count.
+#[derive(Default, sqlx::FromRow)]
+pub struct Totals {
+    /// Published and scheduled posts.
+    pub posts: i64,
+    pub drafts: i64,
+    /// Views of posts and pages together, like "Last 30 days" below it.
+    pub views: i64,
+}
+
+pub async fn totals(pool: &SqlitePool) -> Totals {
+    unwrap_or_log(
         sqlx::query_as(
-            "SELECT COUNT(*) FILTER (WHERE is_page = 0 AND status != 'draft'),
-                    COUNT(*) FILTER (WHERE is_page = 0 AND status = 'draft'),
-                    COALESCE(SUM(views), 0)
+            "SELECT COUNT(*) FILTER (WHERE is_page = 0 AND status != 'draft') AS posts,
+                    COUNT(*) FILTER (WHERE is_page = 0 AND status = 'draft') AS drafts,
+                    COALESCE(SUM(views), 0) AS views
              FROM posts WHERE trashed_at IS NULL",
         )
         .fetch_one(pool)
@@ -32,7 +41,7 @@ pub async fn totals(pool: &SqlitePool) -> (i64, i64, i64) {
 
 /// The five most viewed posts.
 pub async fn top_posts(pool: &SqlitePool) -> Vec<TopPost> {
-    or_log(
+    unwrap_or_log(
         sqlx::query_as(
             "SELECT id, title, views FROM posts
              WHERE is_page = 0 AND trashed_at IS NULL AND views > 0
@@ -47,7 +56,7 @@ pub async fn top_posts(pool: &SqlitePool) -> Vec<TopPost> {
 /// Views per day over the last 30 days, keyed by `YYYY-MM-DD`. Days without
 /// views are missing.
 pub async fn daily_views(pool: &SqlitePool) -> HashMap<String, i64> {
-    or_log(
+    unwrap_or_log(
         sqlx::query_as(
             "SELECT day, SUM(views) FROM daily_views
              WHERE day >= date('now', '-29 days') GROUP BY day",
@@ -62,7 +71,7 @@ pub async fn daily_views(pool: &SqlitePool) -> HashMap<String, i64> {
 
 /// The five sites that sent the most visitors in the last 30 days.
 pub async fn top_referrers(pool: &SqlitePool) -> Vec<(String, i64)> {
-    or_log(
+    unwrap_or_log(
         sqlx::query_as(
             "SELECT host, SUM(views) AS total FROM daily_referrers
              WHERE day >= date('now', '-29 days')

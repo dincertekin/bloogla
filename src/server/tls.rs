@@ -4,19 +4,20 @@
 //! (so port 443 must be reachable from the internet), renewed automatically,
 //! and cached in `data/acme/`. Plain HTTP on port 80 redirects to HTTPS.
 
-use super::connections;
-use crate::app::config::TlsConfig;
-
-use axum::extract::Request;
-use axum::http::{header, StatusCode};
-use axum::response::{IntoResponse, Redirect, Response};
-use axum::Router;
-use axum_server::accept::DefaultAcceptor;
-use futures_util::StreamExt;
-use rustls_acme::caches::DirCache;
-use rustls_acme::AcmeConfig;
 use std::future::Future;
 use std::net::SocketAddr;
+
+use axum::Router;
+use axum::extract::Request;
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Redirect, Response};
+use axum_server::accept::DefaultAcceptor;
+use futures_util::StreamExt;
+use rustls_acme::AcmeConfig;
+use rustls_acme::caches::DirCache;
+
+use super::connections;
+use crate::app::config::TlsConfig;
 
 pub const CERT_CACHE_DIR: &str = "data/acme";
 
@@ -56,27 +57,26 @@ pub async fn serve(
     spawn_http_redirect(
         SocketAddr::new(addr.ip(), tls.http_port),
         tls.domains.clone(),
-    )
-    .await?;
+    )?;
 
     tracing::info!(
         "Serving HTTPS on {addr} for {} (certificates in {CERT_CACHE_DIR}/)",
         tls.domains.join(", ")
     );
     ready();
-    connections::server(listener, acceptor, shutdown)?
+    connections::build_server(listener, acceptor, shutdown)?
         .serve(app.into_make_service_with_connect_info::<SocketAddr>())
         .await?;
     Ok(())
 }
 
 /// Answer plain HTTP with a permanent redirect to the HTTPS version.
-async fn spawn_http_redirect(
+fn spawn_http_redirect(
     addr: SocketAddr,
     domains: Vec<String>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let never = std::future::pending();
-    let server = connections::server(super::listen(addr)?, DefaultAcceptor::new(), never)?;
+    let server = connections::build_server(super::listen(addr)?, DefaultAcceptor::new(), never)?;
 
     let redirect = Router::new().fallback(move |req: Request| {
         let domains = domains.clone();
@@ -106,8 +106,7 @@ fn https_redirect(req: &Request, domains: &[String]) -> Response {
     let path = req
         .uri()
         .path_and_query()
-        .map(|p| p.as_str())
-        .unwrap_or("/");
+        .map_or("/", axum::http::uri::PathAndQuery::as_str);
     if !path.starts_with('/') {
         return StatusCode::BAD_REQUEST.into_response();
     }
@@ -118,7 +117,7 @@ fn https_redirect(req: &Request, domains: &[String]) -> Response {
 mod tests {
     use super::https_redirect;
     use axum::body::Body;
-    use axum::http::{header, Request};
+    use axum::http::{Request, header};
 
     fn location(host: &str, uri: &str) -> String {
         let req = Request::builder()

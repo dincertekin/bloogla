@@ -7,11 +7,12 @@
 pub mod admin;
 pub mod site;
 
-use crate::app::state::AppState;
+use std::net::{IpAddr, SocketAddr};
 
 use axum::http::HeaderMap;
 use axum::response::Html;
-use std::net::{IpAddr, SocketAddr};
+
+use crate::app::state::AppState;
 
 /// A small, self-contained page for when the theme can't draw one (the
 /// theme is broken, or something crashed). `title` and `text` are English
@@ -56,10 +57,8 @@ pub fn client_ip(state: &AppState, peer: SocketAddr, headers: &HeaderMap) -> IpA
 /// Otherwise those headers could be forged, so they're ignored.
 pub fn visitor_ip(behind_local_proxy: bool, peer: IpAddr, headers: &HeaderMap) -> IpAddr {
     let mut ip = peer;
-    if behind_local_proxy {
-        if let Some(forwarded) = forwarded_for(headers) {
-            ip = forwarded;
-        }
+    if behind_local_proxy && let Some(forwarded) = forwarded_for(headers) {
+        ip = forwarded;
     }
     if crate::app::cloudflare::is_cloudflare(ip) {
         let from_cloudflare = headers

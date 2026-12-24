@@ -1,6 +1,13 @@
 //! Comment moderation: approve, mark as spam, or delete.
 
-use super::{alert, StatusFilter};
+use askama::Template;
+use axum::extract::{Extension, Path, Query, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum_extra::extract::Form;
+use serde::Deserialize;
+
+use super::{StatusFilter, alert};
 use crate::app::models::CurrentUser;
 use crate::app::state::AppState;
 use crate::content::text::{display_datetime, escape_html};
@@ -8,13 +15,6 @@ use crate::db::comments;
 use crate::db::settings::{self, CommentMode};
 use crate::handlers::site::comments::paragraphs;
 use crate::server::routes::post_path;
-
-use askama::Template;
-use axum::extract::{Extension, Path, Query, State};
-use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
-use axum_extra::extract::Form;
-use serde::Deserialize;
 
 /// A comment in the moderation queue.
 pub struct CommentRow {
@@ -67,7 +67,7 @@ pub async fn page(
         StatusFilter::new("spam", "Spam", count("spam")),
     ];
 
-    let rows = comments::queue(&state.pool, active).await;
+    let rows = comments::list_by_status(&state.pool, active).await;
     let tz = settings::load(&state.pool).await.timezone;
     let queue = rows
         .into_iter()

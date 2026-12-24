@@ -1,11 +1,7 @@
 //! The themes page: choose how the site looks and change a theme's options
 //! (Customize). Admins only.
 
-use crate::app::models::CurrentUser;
-use crate::app::state::AppState;
-use crate::db::settings;
-use crate::services::themes::options::{self, ThemeOption};
-use crate::services::themes::ThemeInfo;
+use std::collections::HashMap;
 
 use askama::Template;
 use axum::extract::{Extension, Path, Query, State};
@@ -13,7 +9,12 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Redirect, Response};
 use axum_extra::extract::Form;
 use serde::Deserialize;
-use std::collections::HashMap;
+
+use crate::app::models::CurrentUser;
+use crate::app::state::AppState;
+use crate::db::settings;
+use crate::services::themes::ThemeInfo;
+use crate::services::themes::options::{self, ThemeOption};
 
 #[derive(Template)]
 #[template(path = "themes.html")]
@@ -84,7 +85,7 @@ async fn link_places(state: &AppState, me: &CurrentUser) -> Vec<(String, String)
         places.push((me.t("Blog").to_string(), "/blog".to_string()));
     }
     places.push((me.t("Archive").to_string(), "/archive".to_string()));
-    let public_pages = crate::db::posts::public_pages(&state.pool).await;
+    let public_pages = crate::db::posts::list_public_pages(&state.pool).await;
     for page in public_pages {
         if site.home_page == Some(page.id) {
             continue; // it's "Home" now
@@ -94,10 +95,10 @@ async fn link_places(state: &AppState, me: &CurrentUser) -> Vec<(String, String)
     }
     // Like the pages above: only categories and tags the site shows, or the
     // link would be "not found" and the menu would show a draft's tag.
-    for category in crate::db::categories::listed(&state.pool).await {
+    for category in crate::db::categories::list_public(&state.pool).await {
         places.push((category.name, format!("/category/{}", category.slug)));
     }
-    for tag in crate::db::tags::listed(&state.pool).await {
+    for tag in crate::db::tags::list_public(&state.pool).await {
         places.push((tag.name, format!("/tag/{}", tag.slug)));
     }
     places

@@ -4,14 +4,16 @@
 //! The mail server is configured in Settings (host, port, security, login,
 //! sender). Nothing is sent until that's filled in.
 
-use crate::app::state::AppState;
-use crate::content::text::escape_html;
-use crate::db::settings;
+use std::fmt;
+use std::time::Duration;
 
 use lettre::message::{Mailbox, MultiPart};
 use lettre::transport::smtp::authentication::Credentials;
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
-use std::time::Duration;
+
+use crate::app::state::AppState;
+use crate::content::text::escape_html;
+use crate::db::settings;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Security {
@@ -69,7 +71,37 @@ pub struct Email {
     pub unsubscribe: Option<String>,
 }
 
-fn mailer(settings: &SmtpSettings) -> Result<AsyncSmtpTransport<Tokio1Executor>, String> {
+/// Why an email wasn't sent.
+#[derive(Debug)]
+pub enum EmailError {
+    NotSetUp,
+    /// The mail server's address or security setting.
+    Server(lettre::transport::smtp::Error),
+    /// The sender's address.
+    Sender,
+    Recipient(String),
+    Build(lettre::error::Error),
+    Refused(lettre::transport::smtp::Error),
+}
+
+impl fmt::Display for EmailError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotSetUp => {
+                f.write_str("Email isn't set up yet. Add your mail server in Settings.")
+            }
+            Self::Server(e) => write!(f, "mail server: {e}"),
+            Self::Sender => f.write_str("the sender address in Settings isn't valid"),
+            Self::Recipient(address) => write!(f, "{address} isn't a valid email address"),
+            Self::Build(e) => write!(f, "couldn't build the email: {e}"),
+            Self::Refused(e) => write!(f, "the mail server refused it: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for EmailError {}
+
+fn mailer(settings: &SmtpSettings) -> Result<AsyncSmtpTransport<Tokio1Executor>, EmailError> {
     let builder = match settings.security {
         Security::Tls => AsyncSmtpTransport::<Tokio1Executor>::relay(&settings.host),
         Security::StartTls => AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&settings.host),
@@ -77,7 +109,7 @@ fn mailer(settings: &SmtpSettings) -> Result<AsyncSmtpTransport<Tokio1Executor>,
             settings.host.clone(),
         )),
     }
-    .map_err(|e| format!("mail server: {e}"))?;
+    .map_err(EmailError::Server)?;
 
     let mut builder = builder
         .port(settings.port)
@@ -91,18 +123,18 @@ fn mailer(settings: &SmtpSettings) -> Result<AsyncSmtpTransport<Tokio1Executor>,
     Ok(builder.build())
 }
 
-fn build_message(settings: &SmtpSettings, email: &Email) -> Result<Message, String> {
+fn build_message(settings: &SmtpSettings, email: &Email) -> Result<Message, EmailError> {
     let from = Mailbox::new(
         Some(settings.from_name.clone()),
         settings
             .from_email
             .parse()
-            .map_err(|_| "the sender address in Settings isn't valid".to_string())?,
+            .map_err(|_| EmailError::Sender)?,
     );
     let to: Mailbox = email
         .to
         .parse()
-        .map_err(|_| format!("{} isn't a valid email address", email.to))?;
+        .map_err(|_| EmailError::Recipient(email.to.clone()))?;
 
     let mut builder = Message::builder().from(from).to(to);
     if let Some(reply_to) = email.reply_to.as_deref().and_then(|a| a.parse().ok()) {
@@ -127,20 +159,18 @@ fn build_message(settings: &SmtpSettings, email: &Email) -> Result<Message, Stri
             email.text.clone(),
             email.html.clone(),
         ))
-        .map_err(|e| format!("couldn't build the email: {e}"))
+        .map_err(EmailError::Build)
 }
 
 /// Send one email now.
-pub async fn send(state: &AppState, email: &Email) -> Result<(), String> {
-    let settings = smtp_settings(state)
-        .await
-        .ok_or("Email isn't set up yet. Add your mail server in Settings.")?;
+pub async fn send(state: &AppState, email: &Email) -> Result<(), EmailError> {
+    let settings = smtp_settings(state).await.ok_or(EmailError::NotSetUp)?;
     let message = build_message(&settings, email)?;
     mailer(&settings)?
         .send(message)
         .await
-        .map(|_| ())
-        .map_err(|e| format!("the mail server refused it: {e}"))
+        .map_err(EmailError::Refused)?;
+    Ok(())
 }
 
 /// Wrap body HTML in a simple, readable email layout.
@@ -165,7 +195,7 @@ pub fn notify_new_comment(state: &AppState, post_title: String, author: String, 
         if !site.notify_comments || smtp_settings(&state).await.is_none() {
             return;
         }
-        let recipients = crate::db::users::editor_emails(&state.pool).await;
+        let recipients = crate::db::users::list_editor_emails(&state.pool).await;
         let (lang, blog_name) = (site.language, &site.blog_name);
         let review_url = format!("{}/admin/comments", state.config.base_url);
         let subject = lang.tv("New comment on “{title}”", &post_title);
@@ -225,7 +255,7 @@ pub fn notify_new_message(state: &AppState, message: NewMessage) {
             return;
         }
         let site = settings::load(&state.pool).await;
-        let recipients = crate::db::users::editor_emails(&state.pool).await;
+        let recipients = crate::db::users::list_editor_emails(&state.pool).await;
         let lang = site.language;
         let messages_url = format!("{}/admin/messages", state.config.base_url);
         let subject = lang.tv("New message from {name}", &message.name);

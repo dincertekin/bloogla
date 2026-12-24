@@ -1,11 +1,13 @@
 //! Restoring a backup .zip in Settings → Backup: checking it, confirming,
 //! and the restart that puts it in place.
 
-use super::TestSite;
-use crate::services::restore;
-use axum::http::StatusCode;
 use std::io::{Read, Write};
 use std::path::Path;
+
+use axum::http::StatusCode;
+
+use super::TestSite;
+use crate::services::restore;
 
 /// A .zip holding these `(name, contents)` files.
 fn zip_of(files: &[(&str, &[u8])]) -> Vec<u8> {
@@ -121,7 +123,7 @@ async fn a_backup_is_checked_then_restored_on_the_next_start() {
     assert_eq!(saved_first.len(), 1, "the site is saved before restoring");
 
     // On the next start, the backup takes the site's place.
-    restore::finish_pending(&site.folder).unwrap();
+    restore::apply_pending(&site.folder).unwrap();
     assert_eq!(
         titles_in(&site.folder.join("data/bloogla.db")).await,
         ["Written before the backup"]
@@ -158,7 +160,7 @@ async fn a_checked_backup_that_isnt_confirmed_changes_nothing() {
         &backup,
     )
     .await;
-    restore::finish_pending(&site.folder).unwrap();
+    restore::apply_pending(&site.folder).unwrap();
     assert!(!site.folder.join("data/restore").exists());
     assert!(!site.folder.join("data/bloogla.db").exists());
 }
@@ -347,7 +349,7 @@ async fn a_backup_from_version_1_0_still_restores() {
         checked.body
     );
     site.post("/admin/backup/restore", &[]).await;
-    restore::finish_pending(&site.folder).unwrap();
+    restore::apply_pending(&site.folder).unwrap();
 
     // The next start upgrades the database; everything reads.
     let restored = crate::db::connect(&format!(
@@ -362,7 +364,7 @@ async fn a_backup_from_version_1_0_still_restores() {
     assert_eq!(post.title, "From version one");
     assert_eq!(post.cover_width, Some(1600));
     assert!(post.trashed_at.is_none());
-    let tags = crate::db::tags::for_posts(&restored, &[1]).await;
+    let tags = crate::db::tags::list_for_posts(&restored, &[1]).await;
     assert_eq!(tags[&1][0].name, "Archive");
     let owner: String = sqlx::query_scalar("SELECT name FROM users WHERE id = 1")
         .fetch_one(&restored)

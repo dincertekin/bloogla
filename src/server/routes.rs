@@ -4,16 +4,11 @@
 //! line in the right group below. Admin routes are grouped by the least role
 //! that may use them.
 
-use super::{assets, middleware, page_cache};
-use crate::app::state::AppState;
-use crate::content::text::url_encode;
-use crate::handlers::{admin, site};
-
-use axum::extract::DefaultBodyLimit;
-use axum::http::{header, HeaderName, HeaderValue};
-use axum::middleware::{from_fn, from_fn_with_state};
-use axum::routing::{delete, get, post, MethodRouter};
 use axum::Router;
+use axum::extract::DefaultBodyLimit;
+use axum::http::{HeaderName, HeaderValue, header};
+use axum::middleware::{from_fn, from_fn_with_state};
+use axum::routing::{MethodRouter, delete, get, post};
 use tower_governor::governor::GovernorConfigBuilder;
 use tower_governor::key_extractor::KeyExtractor;
 use tower_governor::{GovernorError, GovernorLayer};
@@ -22,6 +17,11 @@ use tower_http::compression::CompressionLayer;
 use tower_http::services::ServeDir;
 use tower_http::set_header::SetResponseHeaderLayer;
 use tower_sessions::{SessionManagerLayer, SessionStore};
+
+use super::{assets, middleware, page_cache};
+use crate::app::state::AppState;
+use crate::content::text::url_encode;
+use crate::handlers::{admin, site};
 
 /// Content Security Policy for the admin panel, login and setup: the
 /// browser only runs scripts from Bloogla's own files, never inline code or
@@ -46,20 +46,17 @@ pub fn post_path(slug: &str, is_page: bool) -> String {
 }
 
 /// Build the app: all routes plus the middleware every request passes through.
-pub fn build<S: SessionStore + Clone>(
-    state: AppState,
-    sessions: SessionManagerLayer<S>,
-) -> Result<Router, String> {
+pub fn build<S: SessionStore + Clone>(state: AppState, sessions: SessionManagerLayer<S>) -> Router {
     let app = Router::new()
         .merge(public_routes())
-        .merge(admin_routes(&state)?)
+        .merge(admin_routes(&state))
         .fallback(site::pages::fallback);
 
     // Layers wrap everything added before them, so the last one listed runs
     // first: access log → crash guard → sessions → compression → CSRF → setup
     // → ETag → page cache → redirects → headers. (The cache keeps pages before
     // compression and the ETag, which are added to each copy it serves.)
-    let app = with_security_headers(app, state.config.production)
+    with_security_headers(app, state.config.production)
         .layer(from_fn_with_state(state.clone(), middleware::redirects))
         .layer(from_fn_with_state(state.clone(), page_cache::serve))
         .layer(from_fn(middleware::etag))
@@ -69,8 +66,7 @@ pub fn build<S: SessionStore + Clone>(
         .layer(sessions)
         .layer(CatchPanicLayer::custom(middleware::crash_response))
         .layer(from_fn(middleware::access_log))
-        .with_state(state);
-    Ok(app)
+        .with_state(state)
 }
 
 /// The public website, feeds, and files.
@@ -138,14 +134,51 @@ fn public_routes() -> Router<AppState> {
 }
 
 /// Receiving the contact form (small: a name, an address and a message).
-fn contact_form() -> axum::routing::MethodRouter<AppState> {
+fn contact_form() -> MethodRouter<AppState> {
     post(site::contact::submit).layer(DefaultBodyLimit::max(64 * 1024))
 }
 
 /// The admin panel. Everything except login and setup needs a signed-in person.
-fn admin_routes(state: &AppState) -> Result<Router<AppState>, String> {
-    // Admins only.
+fn admin_routes(state: &AppState) -> Router<AppState> {
     let admins = Router::new()
+        .merge(settings_routes())
+        .merge(backup_routes())
+        .merge(theme_and_people_routes())
+        .route_layer(from_fn(middleware::require_admin));
+    let editors = editor_routes().route_layer(from_fn(middleware::require_editor));
+
+    let signed_in = Router::new()
+        .merge(admins)
+        .merge(editors)
+        .merge(author_routes())
+        .route_layer(from_fn_with_state(state.clone(), middleware::require_login));
+
+    Router::new()
+        .merge(signed_in)
+        .route("/admin/login", login_route(state))
+        .route(
+            "/admin/login/code",
+            get(admin::auth::code_page).post(admin::auth::check_code),
+        )
+        .route("/admin/logout", get(admin::auth::logout))
+        .route(
+            "/admin/forgot-password",
+            get(admin::password_reset::forgot_page).post(admin::password_reset::send_link),
+        )
+        .route(
+            "/admin/reset-password",
+            get(admin::password_reset::reset_page).post(admin::password_reset::reset),
+        )
+        .route("/setup", get(admin::setup::page).post(admin::setup::submit))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(ADMIN_CSP),
+        ))
+}
+
+/// Settings, updates, subscribers and redirects. Admins only.
+fn settings_routes() -> Router<AppState> {
+    Router::new()
         .route("/admin/settings", get(admin::settings::page))
         .route(
             "/admin/settings/general",
@@ -156,6 +189,39 @@ fn admin_routes(state: &AppState) -> Result<Router<AppState>, String> {
             "/admin/settings/email/test",
             post(admin::settings::send_test_email),
         )
+        .route(
+            "/admin/settings/updates",
+            post(admin::updates::save_settings),
+        )
+        .route("/admin/updates/check", post(admin::updates::check))
+        .route("/admin/updates/install", post(admin::updates::install))
+        .route(
+            "/admin/checklist/hide",
+            post(admin::dashboard::hide_checklist),
+        )
+        .route(
+            "/admin/settings/subscribers",
+            post(admin::subscribers::save_settings),
+        )
+        .route("/admin/subscribers.csv", get(admin::subscribers::export))
+        .route(
+            "/admin/subscribers/import",
+            // A little more than the file, for the form around it.
+            post(admin::subscribers::import).layer(DefaultBodyLimit::max(
+                crate::services::subscriber_list::MAX_FILE_BYTES as usize + 64 * 1024,
+            )),
+        )
+        .route(
+            "/admin/subscribers/{id}",
+            delete(admin::subscribers::delete),
+        )
+        .route("/admin/redirects", post(admin::redirects::create))
+        .route("/admin/redirects/{id}", delete(admin::redirects::delete))
+}
+
+/// Backups, importing and exporting. Admins only.
+fn backup_routes() -> Router<AppState> {
+    Router::new()
         .route("/admin/backup.zip", get(admin::backup::download))
         .route("/admin/settings/backup", post(admin::backup::save_settings))
         .route("/admin/settings/storage", post(admin::backup::save_storage))
@@ -189,34 +255,11 @@ fn admin_routes(state: &AppState) -> Result<Router<AppState>, String> {
             "/admin/export/markdown.zip",
             get(admin::import_export::export_markdown),
         )
-        .route(
-            "/admin/settings/updates",
-            post(admin::updates::save_settings),
-        )
-        .route("/admin/updates/check", post(admin::updates::check))
-        .route("/admin/updates/install", post(admin::updates::install))
-        .route(
-            "/admin/checklist/hide",
-            post(admin::dashboard::hide_checklist),
-        )
-        .route(
-            "/admin/settings/subscribers",
-            post(admin::subscribers::save_settings),
-        )
-        .route("/admin/subscribers.csv", get(admin::subscribers::export))
-        .route(
-            "/admin/subscribers/import",
-            // A little more than the file, for the form around it.
-            post(admin::subscribers::import).layer(DefaultBodyLimit::max(
-                crate::services::subscriber_list::MAX_FILE_BYTES as usize + 64 * 1024,
-            )),
-        )
-        .route(
-            "/admin/subscribers/{id}",
-            delete(admin::subscribers::delete),
-        )
-        .route("/admin/redirects", post(admin::redirects::create))
-        .route("/admin/redirects/{id}", delete(admin::redirects::delete))
+}
+
+/// Appearance and who can sign in. Admins only.
+fn theme_and_people_routes() -> Router<AppState> {
+    Router::new()
         .route("/admin/themes", get(admin::themes::page))
         .route("/admin/themes/activate", post(admin::themes::activate))
         .route(
@@ -237,10 +280,11 @@ fn admin_routes(state: &AppState) -> Result<Router<AppState>, String> {
             "/admin/users/{id}/two-factor/off",
             post(admin::users::disable_two_factor),
         )
-        .route_layer(from_fn(middleware::require_admin));
+}
 
-    // Admins and editors.
-    let editors = Router::new()
+/// Pages, categories, tags, comments and messages. Admins and editors.
+fn editor_routes() -> Router<AppState> {
+    Router::new()
         .route(
             "/admin/pages",
             get(admin::posts::list_pages).post(admin::posts::create_page),
@@ -278,13 +322,14 @@ fn admin_routes(state: &AppState) -> Result<Router<AppState>, String> {
             "/admin/comments/{id}/{action}",
             post(admin::comments::set_status),
         )
-        .route_layer(from_fn(middleware::require_editor));
+}
 
-    // Everyone signed in, authors included. Post handlers also check who
-    // owns each post.
+/// The Dashboard, posts, pictures and one's own profile. Everyone signed in,
+/// authors included; post handlers also check who owns each post.
+fn author_routes() -> Router<AppState> {
     // Several images at once; each is checked against its own limit.
     let upload_limit = DefaultBodyLimit::max(admin::media::MAX_UPLOAD_REQUEST_BYTES);
-    let writers = Router::new()
+    Router::new()
         .route("/admin", get(admin::dashboard::page))
         .route(
             "/admin/dashboard/layout",
@@ -353,35 +398,7 @@ fn admin_routes(state: &AppState) -> Result<Router<AppState>, String> {
                 .post(admin::media::picker_upload)
                 .layer(upload_limit),
         )
-        .route("/admin/media/{id}/alt", post(admin::media::update_alt));
-
-    let signed_in = Router::new()
-        .merge(admins)
-        .merge(editors)
-        .merge(writers)
-        .route_layer(from_fn_with_state(state.clone(), middleware::require_login));
-
-    Ok(Router::new()
-        .merge(signed_in)
-        .route("/admin/login", login_route(state)?)
-        .route(
-            "/admin/login/code",
-            get(admin::auth::code_page).post(admin::auth::check_code),
-        )
-        .route("/admin/logout", get(admin::auth::logout))
-        .route(
-            "/admin/forgot-password",
-            get(admin::password_reset::forgot_page).post(admin::password_reset::send_link),
-        )
-        .route(
-            "/admin/reset-password",
-            get(admin::password_reset::reset_page).post(admin::password_reset::reset),
-        )
-        .route("/setup", get(admin::setup::page).post(admin::setup::submit))
-        .layer(SetResponseHeaderLayer::overriding(
-            header::CONTENT_SECURITY_POLICY,
-            HeaderValue::from_static(ADMIN_CSP),
-        )))
+        .route("/admin/media/{id}/alt", post(admin::media::update_alt))
 }
 
 /// The login limit's key: the visitor's address, read the same way as
@@ -414,8 +431,8 @@ impl KeyExtractor for VisitorIpKeyExtractor {
 
 /// GET and POST /admin/login. Password guessing is slowed down: 5 quick
 /// attempts per address, then one more every 12 seconds.
-fn login_route(state: &AppState) -> Result<MethodRouter<AppState>, String> {
-    const ERROR: &str = "invalid login rate limit";
+#[expect(clippy::expect_used, reason = "the limit is a constant")]
+fn login_route(state: &AppState) -> MethodRouter<AppState> {
     let limit = GovernorConfigBuilder::default()
         .per_second(12)
         .burst_size(5)
@@ -423,10 +440,10 @@ fn login_route(state: &AppState) -> Result<MethodRouter<AppState>, String> {
             behind_local_proxy: state.config.host.is_loopback(),
         })
         .finish()
-        .ok_or(ERROR)?;
+        .expect("a limit above zero");
     let login = post(admin::auth::login).layer(GovernorLayer::new(limit));
     // Added after the layer, so showing the form isn't rate-limited.
-    Ok(login.get(admin::auth::login_page))
+    login.get(admin::auth::login_page)
 }
 
 /// Headers that tell browsers to lock the site down: no framing by other

@@ -11,15 +11,17 @@
 //! Requests are signed the way S3 expects ("Signature Version 4"), with the
 //! `hmac` and `sha2` crates Bloogla already uses for other things.
 
-use crate::app::console::{self, Kind};
-use crate::app::security::to_hex;
-use crate::db::settings::{self, Settings};
+use std::fmt;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
-use std::sync::Mutex;
-use std::time::{Duration, Instant};
+
+use crate::app::console::{self, ActivityKind};
+use crate::app::security::to_hex;
+use crate::db::settings::{self, Settings};
 
 /// Where to send backups: what the owner typed in Settings → Backup.
 pub struct Storage {
@@ -97,15 +99,15 @@ async fn copy_backup(pool: &SqlitePool, storage: &Storage, uploads: &std::path::
             let (storage, path) = (storage_copy(storage), archive.clone());
             tokio::task::spawn_blocking(move || upload_file(&storage, &name, &path))
                 .await
-                .unwrap_or_else(|e| Err(Problem::Other(e.to_string())))
+                .unwrap_or_else(|e| Err(StorageError::Other(e.to_string())))
         }
-        Err(e) => Err(Problem::Other(e)),
+        Err(e) => Err(StorageError::Other(e.to_string())),
     };
     let _ = std::fs::remove_file(&archive);
 
     let values = match &result {
         Ok(()) => {
-            console::activity_t(Kind::Done, "Backup copied to your storage.");
+            console::activity_t(ActivityKind::Done, "Backup copied to your storage.");
             vec![
                 (
                     "storage_last_copied",
@@ -115,9 +117,9 @@ async fn copy_backup(pool: &SqlitePool, storage: &Storage, uploads: &std::path::
             ]
         }
         Err(problem) => {
-            tracing::error!("Copying the backup to storage failed: {}", problem.detail());
+            tracing::error!("Copying the backup to storage failed: {problem}");
             console::activity_t(
-                Kind::Problem,
+                ActivityKind::Problem,
                 "The backup couldn't be copied to your storage. See Settings → Backup.",
             );
             vec![("storage_last_problem", problem.message().to_string())]
@@ -141,19 +143,19 @@ fn storage_copy(storage: &Storage) -> Storage {
 }
 
 /// Send a small file, to check the address, bucket and keys when they're saved.
-pub async fn check(storage: Storage) -> Result<(), Problem> {
+pub async fn check(storage: Storage) -> Result<(), StorageError> {
     tokio::task::spawn_blocking(move || {
         let body = b"Bloogla checks that it can save backups here. This file can be deleted.";
         put(&storage, "bloogla-check.txt", Body::Bytes(body))
     })
     .await
-    .unwrap_or_else(|e| Err(Problem::Other(e.to_string())))
+    .unwrap_or_else(|e| Err(StorageError::Other(e.to_string())))
 }
 
 /// Why sending failed. `message` is shown to the owner (and translated),
 /// `detail` goes to the log.
 #[derive(Debug)]
-pub enum Problem {
+pub enum StorageError {
     Address,
     Unreachable(String),
     Keys(String),
@@ -161,26 +163,43 @@ pub enum Problem {
     Other(String),
 }
 
-impl Problem {
+impl StorageError {
     pub fn message(&self) -> &'static str {
         match self {
-            Problem::Address => "The storage address must start with https://.",
-            Problem::Unreachable(_) => "Bloogla couldn't reach your storage. Check the storage address.",
-            Problem::Keys(_) => "Your storage didn't accept the keys. Check the access key, the secret key and the region.",
-            Problem::Bucket(_) => "Your storage has no bucket with that name. Check the bucket name.",
-            Problem::Other(_) => "Your storage didn't accept the backup. The details are in Bloogla's log.",
+            StorageError::Address => "The storage address must start with https://.",
+            StorageError::Unreachable(_) => {
+                "Bloogla couldn't reach your storage. Check the storage address."
+            }
+            StorageError::Keys(_) => {
+                "Your storage didn't accept the keys. Check the access key, the secret key and the region."
+            }
+            StorageError::Bucket(_) => {
+                "Your storage has no bucket with that name. Check the bucket name."
+            }
+            StorageError::Other(_) => {
+                "Your storage didn't accept the backup. The details are in Bloogla's log."
+            }
         }
     }
 
     fn detail(&self) -> &str {
         match self {
-            Problem::Address => "not an https:// address",
-            Problem::Unreachable(d) | Problem::Keys(d) | Problem::Bucket(d) | Problem::Other(d) => {
-                d
-            }
+            StorageError::Address => "not an https:// address",
+            StorageError::Unreachable(d)
+            | StorageError::Keys(d)
+            | StorageError::Bucket(d)
+            | StorageError::Other(d) => d,
         }
     }
 }
+
+impl fmt::Display for StorageError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.detail())
+    }
+}
+
+impl std::error::Error for StorageError {}
 
 /// What a request sends.
 enum Body<'a> {
@@ -188,18 +207,18 @@ enum Body<'a> {
     File(std::fs::File),
 }
 
-fn upload_file(storage: &Storage, name: &str, path: &std::path::Path) -> Result<(), Problem> {
-    let file = std::fs::File::open(path).map_err(|e| Problem::Other(e.to_string()))?;
+fn upload_file(storage: &Storage, name: &str, path: &std::path::Path) -> Result<(), StorageError> {
+    let file = std::fs::File::open(path).map_err(|e| StorageError::Other(e.to_string()))?;
     put(storage, name, Body::File(file))
 }
 
 /// `PUT` one file into the bucket, signed with the storage's keys.
-fn put(storage: &Storage, name: &str, body: Body) -> Result<(), Problem> {
+fn put(storage: &Storage, name: &str, body: Body) -> Result<(), StorageError> {
     let Some(host) = storage.endpoint.strip_prefix("https://") else {
-        return Err(Problem::Address);
+        return Err(StorageError::Address);
     };
     if host.is_empty() || host.contains('/') {
-        return Err(Problem::Address);
+        return Err(StorageError::Address);
     }
     // "Path style" (`host/bucket/name`) works with every provider.
     let path = format!("/{}/{name}", uri_encode(&storage.bucket));
@@ -236,7 +255,7 @@ fn put(storage: &Storage, name: &str, body: Body) -> Result<(), Problem> {
         Body::Bytes(bytes) => request.header("content-type", "text/plain").send(bytes),
         Body::File(file) => request.header("content-type", "application/zip").send(file),
     };
-    let mut response = response.map_err(|e| Problem::Unreachable(e.to_string()))?;
+    let mut response = response.map_err(|e| StorageError::Unreachable(e.to_string()))?;
 
     let status = response.status().as_u16();
     if (200..300).contains(&status) {
@@ -251,13 +270,13 @@ fn put(storage: &Storage, name: &str, body: Body) -> Result<(), Problem> {
         .unwrap_or_default();
     let detail = format!("{status}: {answer}");
     Err(match status {
-        403 => Problem::Keys(detail),
+        403 => StorageError::Keys(detail),
         // A wrong region is "AuthorizationHeaderMalformed" with a 400.
         400 if answer.contains("AuthorizationHeader") || answer.contains("Region") => {
-            Problem::Keys(detail)
+            StorageError::Keys(detail)
         }
-        404 if answer.contains("NoSuchBucket") => Problem::Bucket(detail),
-        _ => Problem::Other(detail),
+        404 if answer.contains("NoSuchBucket") => StorageError::Bucket(detail),
+        _ => StorageError::Other(detail),
     })
 }
 
@@ -305,6 +324,7 @@ fn authorization(
     )
 }
 
+#[expect(clippy::expect_used, reason = "HMAC accepts any key length")]
 fn hmac(key: &[u8], text: &str) -> Vec<u8> {
     let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("HMAC accepts any key length");
     mac.update(text.as_bytes());
@@ -374,7 +394,7 @@ mod tests {
         };
         assert!(matches!(
             put(&storage, "x.txt", Body::Bytes(b"x")),
-            Err(Problem::Address)
+            Err(StorageError::Address)
         ));
     }
 }

@@ -1,46 +1,32 @@
-//! Theme pages: home, posts, standalone pages, tags and search, plus
-//! redirects from old addresses.
-
-use super::{analytics, base_context, noindex_head, not_found, page_head, seo_head};
-use crate::app::models::{Pagination, Post};
-use crate::app::state::AppState;
-use crate::content::seo::{SeoKind, SeoMeta};
-use crate::content::text::{
-    display_date, escape_html, local_date, reading_time, url_decode, url_encode,
-};
-use crate::db::posts::{self, LISTED_POST_FILTER, PUBLIC_POST_FILTER};
-use crate::db::settings::{self, CommentMode, Settings};
-use crate::db::{categories, tags, users};
-use crate::server::routes::post_path;
-use crate::services::themes;
+//! Lists of posts: the latest ones, by tag, category or author, search
+//! results and the archive.
 
 use axum::extract::{Path, Query, State};
-use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri};
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Redirect, Response};
 use chrono::Datelike;
 use serde::{Deserialize, Serialize};
 use tower_sessions::Session;
 
+use super::PostQuery;
+use super::post::render_post;
+use crate::app::models::{Pagination, Post};
+use crate::app::state::AppState;
+use crate::content::seo::{SeoKind, SeoMeta};
+use crate::content::text::{display_date, escape_html, local_date, reading_time, url_encode};
+use crate::db::posts::{self, LISTED_POST_FILTER, PUBLIC_POST_FILTER};
+use crate::db::settings::{self, Settings};
+use crate::db::{categories, tags, users};
+use crate::handlers::site::{base_context, noindex_head, not_found, seo_head};
+use crate::server::routes::post_path;
+use crate::services::themes;
+
 /// Characters of plain text in listing excerpts and meta descriptions.
 const EXCERPT_CHARS: usize = 180;
-const META_DESCRIPTION_CHARS: usize = 160;
-
-/// Related posts shown under a post.
-const RELATED_POSTS: usize = 3;
 
 #[derive(Deserialize)]
 pub struct ListingQuery {
-    page: Option<i64>,
-}
-
-#[derive(Deserialize, Default)]
-pub struct PostQuery {
-    /// Result of sending a comment (`pending`, `slow`, `invalid`).
-    comment: Option<String>,
-    /// Result of sending the contact form (`sent`, `slow`, `invalid`).
-    contact: Option<String>,
-    /// Result of subscribing (`check`, `slow`, `invalid`).
-    subscribe: Option<String>,
+    pub(super) page: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -49,55 +35,8 @@ pub struct SearchQuery {
     page: Option<i64>,
 }
 
-/// GET / -> The latest posts, or the page the owner chose as the home page
-/// (Settings → Reading).
-pub async fn home(
-    State(state): State<AppState>,
-    Query(query): Query<ListingQuery>,
-    Query(notices): Query<PostQuery>,
-    headers: HeaderMap,
-    session: Session,
-) -> Response {
-    let site = settings::load(&state.pool).await;
-    if let Some(page) = home_page(&state, &site).await {
-        // The posts are at /blog now; links to their later pages follow them.
-        if let Some(number) = query.page {
-            return Redirect::temporary(&with_page("/blog", number)).into_response();
-        }
-        return render_post(&state, page, &headers, &session, &notices, false).await;
-    }
-    latest_posts(&state, &site, "/", query.page).await
-}
-
-/// GET /blog -> The latest posts, when a page is the home page.
-pub async fn blog(
-    State(state): State<AppState>,
-    Query(query): Query<ListingQuery>,
-    Query(notices): Query<PostQuery>,
-    headers: HeaderMap,
-    session: Session,
-) -> Response {
-    let site = settings::load(&state.pool).await;
-    if home_page(&state, &site).await.is_some() {
-        return latest_posts(&state, &site, "/blog", query.page).await;
-    }
-    // A page called "blog" from before 1.3 keeps its address.
-    if let Some(page) = posts::find_public(&state.pool, "blog", true).await {
-        return render_post(&state, page, &headers, &session, &notices, false).await;
-    }
-    // Otherwise the posts are on the home page. Temporary, because the
-    // owner can choose a home page again.
-    Redirect::temporary("/").into_response()
-}
-
-/// The page shown at `/`, if the owner chose one and it's published (a page
-/// moved to the trash brings the latest posts back).
-async fn home_page(state: &AppState, site: &Settings) -> Option<Post> {
-    posts::find_public_page(&state.pool, site.home_page?).await
-}
-
 /// The newest posts, at `address` (`/` or `/blog`).
-async fn latest_posts(
+pub(super) async fn latest_posts(
     state: &AppState,
     site: &Settings,
     address: &str,
@@ -105,7 +44,7 @@ async fn latest_posts(
 ) -> Response {
     let Some((mut posts, pagination)) =
         fetch_listing(state, site, LISTED_POST_FILTER, "", &[], page, |p| {
-            with_page(address, p)
+            page_url(address, p)
         })
         .await
     else {
@@ -113,7 +52,7 @@ async fn latest_posts(
     };
 
     if pagination.current == 1 {
-        pinned_first(state, site, &mut posts).await;
+        move_pinned_first(state, site, &mut posts).await;
     }
 
     let mut context = base_context(state, site).await;
@@ -137,7 +76,7 @@ async fn latest_posts(
             site,
             &site.blog_name,
             description,
-            &with_page(address, number),
+            &page_url(address, number),
         );
         context.insert("seo_head", &head);
     }
@@ -147,7 +86,7 @@ async fn latest_posts(
 
 /// Put the pinned post (if there is one, and it's public) before the others.
 /// It also stays where its date puts it, on a later page.
-async fn pinned_first(state: &AppState, site: &Settings, posts: &mut Vec<Post>) {
+async fn move_pinned_first(state: &AppState, site: &Settings, posts: &mut Vec<Post>) {
     let Some(id) = site.pinned_post else { return };
     if let Some(place) = posts.iter().position(|post| post.id == id) {
         posts[..=place].rotate_right(1);
@@ -155,7 +94,7 @@ async fn pinned_first(state: &AppState, site: &Settings, posts: &mut Vec<Post>) 
     }
     let filter = format!("{LISTED_POST_FILTER} AND id = ?");
     let mut pinned = posts::list_where(&state.pool, &filter, &[&id.to_string()], 1, 0).await;
-    as_cards(state, site, &mut pinned).await;
+    prepare_cards(state, site, &mut pinned).await;
     posts.splice(0..0, pinned);
 }
 
@@ -185,76 +124,6 @@ fn listing_head(
             noindex: false,
         },
     )
-}
-
-/// GET /post/:slug -> One post.
-pub async fn show_post(
-    State(state): State<AppState>,
-    Path(slug): Path<String>,
-    Query(query): Query<PostQuery>,
-    headers: HeaderMap,
-    session: Session,
-) -> Response {
-    if let Some(post) = posts::find_public(&state.pool, &slug, false).await {
-        return render_post(&state, post, &headers, &session, &query, false).await;
-    }
-    match redirect_to_slug(&state, &slug).await {
-        Some(redirect) => redirect,
-        None => not_found(&state).await,
-    }
-}
-
-/// GET /:slug -> A standalone page (About, Contact...).
-///
-/// A post with this slug is redirected to its post URL, so a link that
-/// leaves out `/post/` still works.
-pub async fn show_page(
-    State(state): State<AppState>,
-    Path(slug): Path<String>,
-    Query(query): Query<PostQuery>,
-    headers: HeaderMap,
-    session: Session,
-) -> Response {
-    if let Some(page) = posts::find_public(&state.pool, &slug, true).await {
-        // The home page has one address, so search engines don't see it twice.
-        if settings::load(&state.pool).await.home_page == Some(page.id) {
-            return Redirect::temporary("/").into_response();
-        }
-        return render_post(&state, page, &headers, &session, &query, false).await;
-    }
-    match redirect_to_slug(&state, &slug).await {
-        Some(redirect) => redirect,
-        None => not_found(&state).await,
-    }
-}
-
-/// GET /preview/:token -> A post or page shared with a private link before
-/// it's published (Share before publishing, in the editor). Once it's
-/// public, the link leads to its own address.
-pub async fn preview(
-    State(state): State<AppState>,
-    Path(token): Path<String>,
-    headers: HeaderMap,
-    session: Session,
-) -> Response {
-    let Some(post) = posts::find_by_preview_token(&state.pool, &token).await else {
-        return not_found(&state).await;
-    };
-    if posts::is_live(&post) {
-        return Redirect::temporary(&post_path(&post.slug, post.is_page)).into_response();
-    }
-    let notices = PostQuery::default();
-    let mut response = render_post(&state, post, &headers, &session, &notices, true).await;
-    // Never kept by browsers or caches, and the link (it works like a
-    // password) isn't passed on to sites the draft links to.
-    let response_headers = response.headers_mut();
-    response_headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    response_headers.insert(
-        header::REFERRER_POLICY,
-        HeaderValue::from_static("no-referrer"),
-    );
-    response_headers.insert("x-robots-tag", HeaderValue::from_static("noindex"));
-    response
 }
 
 /// A year on the archive page, with its posts (newest first).
@@ -290,13 +159,13 @@ pub async fn archive(
     let lang = site.language;
 
     let mut years: Vec<ArchiveYear> = Vec::new();
-    for (title, slug, published_at) in posts::for_archive(&state.pool).await {
-        let Some(day) = local_date(site.timezone, &published_at) else {
+    for listed in posts::list_for_archive(&state.pool).await {
+        let Some(day) = local_date(site.timezone, &listed.published_at) else {
             continue;
         };
         let post = ArchivePost {
-            title,
-            url: post_path(&slug, false),
+            title: listed.title,
+            url: post_path(&listed.slug, false),
             date: lang.day_month(day),
         };
         // Posts come newest first, so a new year starts a new group.
@@ -372,7 +241,7 @@ pub async fn tag(
     Path(slug): Path<String>,
     Query(query): Query<ListingQuery>,
 ) -> Response {
-    let Some(tag) = tags::find_listed_by_slug(&state.pool, &slug).await else {
+    let Some(tag) = tags::find_public_by_slug(&state.pool, &slug).await else {
         return not_found(&state).await;
     };
 
@@ -386,7 +255,7 @@ pub async fn tag(
                     JOIN tags t ON t.id = pt.tag_id WHERE t.slug = ?)",
         &[&tag.slug],
         query.page,
-        |p| with_page(&base_path, p),
+        |p| page_url(&base_path, p),
     )
     .await
     else {
@@ -394,7 +263,7 @@ pub async fn tag(
     };
 
     let mut context = base_context(&state, &site).await;
-    let address = with_page(&base_path, query.page.unwrap_or(1));
+    let address = page_url(&base_path, query.page.unwrap_or(1));
     let mut head = listing_head(
         &state,
         &site,
@@ -409,7 +278,7 @@ pub async fn tag(
         "<link rel=\"alternate\" type=\"application/rss+xml\" title=\"{}\" href=\"{}{}\">\n",
         escape_html(&format!("{} · {}", tag.name, site.blog_name)),
         escape_html(&state.config.base_url),
-        escape_html(&super::feeds::tag_feed_path(&tag.slug)),
+        escape_html(&crate::handlers::site::feeds::tag_feed_path(&tag.slug)),
     ));
     context.insert("seo_head", &head);
     context.insert("tag_name", &tag.name);
@@ -429,8 +298,8 @@ pub async fn category(
     Path(slug): Path<String>,
     Query(query): Query<ListingQuery>,
 ) -> Response {
-    let Some(category) = categories::find_listed_by_slug(&state.pool, &slug).await else {
-        if let Some(tag) = tags::find_listed_by_slug(&state.pool, &slug).await {
+    let Some(category) = categories::find_public_by_slug(&state.pool, &slug).await else {
+        if let Some(tag) = tags::find_public_by_slug(&state.pool, &slug).await {
             let address = format!("/tag/{}", url_encode(&tag.slug));
             return Redirect::permanent(&address).into_response();
         }
@@ -447,7 +316,7 @@ pub async fn category(
                     JOIN categories c ON c.id = pc.category_id WHERE c.slug = ?)",
         &[&category.slug],
         query.page,
-        |p| with_page(&base_path, p),
+        |p| page_url(&base_path, p),
     )
     .await
     else {
@@ -455,7 +324,7 @@ pub async fn category(
     };
 
     let mut context = base_context(&state, &site).await;
-    let address = with_page(&base_path, query.page.unwrap_or(1));
+    let address = page_url(&base_path, query.page.unwrap_or(1));
     let description = if category.description.is_empty() {
         site.language.tv2(
             "Posts in {category} on {site}.",
@@ -470,7 +339,9 @@ pub async fn category(
         "<link rel=\"alternate\" type=\"application/rss+xml\" title=\"{}\" href=\"{}{}\">\n",
         escape_html(&format!("{} · {}", category.name, site.blog_name)),
         escape_html(&state.config.base_url),
-        escape_html(&super::feeds::category_feed_path(&category.slug)),
+        escape_html(&crate::handlers::site::feeds::category_feed_path(
+            &category.slug
+        )),
     ));
     context.insert("seo_head", &head);
     context.insert("category_name", &category.name);
@@ -496,7 +367,7 @@ pub async fn author(
     Path(slug): Path<String>,
     Query(query): Query<ListingQuery>,
 ) -> Response {
-    let Some(author) = users::find_listed_author(&state.pool, &slug).await else {
+    let Some(author) = users::find_public_author(&state.pool, &slug).await else {
         return not_found(&state).await;
     };
 
@@ -509,7 +380,7 @@ pub async fn author(
         "AND author_id = ?",
         &[&author.id.to_string()],
         query.page,
-        |p| with_page(&base_path, p),
+        |p| page_url(&base_path, p),
     )
     .await
     else {
@@ -522,7 +393,7 @@ pub async fn author(
     } else {
         author.bio.clone()
     };
-    let address = with_page(&base_path, query.page.unwrap_or(1));
+    let address = page_url(&base_path, query.page.unwrap_or(1));
     let head = listing_head(&state, &site, &author.name, &description, &address);
 
     let mut context = base_context(&state, &site).await;
@@ -556,7 +427,7 @@ pub async fn search(State(state): State<AppState>, Query(query): Query<SearchQue
         "AND id IN (SELECT rowid FROM posts_fts WHERE posts_fts MATCH ?)",
         &[&fts_query],
         query.page,
-        |p| with_page(&base_path, p),
+        |p| page_url(&base_path, p),
     )
     .await
     else {
@@ -570,219 +441,6 @@ pub async fn search(State(state): State<AppState>, Query(query): Query<SearchQue
     context.insert("search_query", &search_term);
 
     themes::render(&state, &["templates/index.html"], context, StatusCode::OK).await
-}
-
-/// Any other address: the theme's "not found" page.
-///
-/// Old WordPress addresses end with the post's name (`/2024/05/lemon-cake/`,
-/// `/lemon-cake/`), a category's (`/category/desserts/`) or a writer's. After an import
-/// they lead to the same page here instead of "not found", which keeps
-/// visitors and search rankings.
-pub async fn fallback(State(state): State<AppState>, method: Method, uri: Uri) -> Response {
-    if method == Method::GET {
-        let mut parts = uri.path().trim_end_matches('/').rsplit('/');
-        if let Some(last) = parts.next().filter(|part| !part.is_empty()) {
-            let last = url_decode(last);
-            let kind = parts.next();
-            if kind == Some("category") {
-                if let Some(category) = categories::find_listed_by_slug(&state.pool, &last).await {
-                    let address = format!("/category/{}", url_encode(&category.slug));
-                    return Redirect::permanent(&address).into_response();
-                }
-            }
-            if kind == Some("author") {
-                if let Some(author) = users::find_listed_author(&state.pool, &last).await {
-                    return Redirect::permanent(&author_path(&author.slug)).into_response();
-                }
-            }
-            if matches!(kind, Some("category" | "tag")) {
-                if let Some(tag) = tags::find_listed_by_slug(&state.pool, &last).await {
-                    let address = format!("/tag/{}", url_encode(&tag.slug));
-                    return Redirect::permanent(&address).into_response();
-                }
-            }
-            if let Some(redirect) = redirect_to_slug(&state, &last).await {
-                return redirect;
-            }
-        }
-    }
-    not_found(&state).await
-}
-
-/// KaTeX's style and script, and the few lines that draw a page's formulas
-/// with it (`admin/static/js/math.js`). `defer` lets the text show first.
-const MATH_HEAD: &str = r#"<link rel="stylesheet" href="/static/katex/katex.min.css">
-<script defer src="/static/katex/katex.min.js"></script>
-<script defer src="/static/js/math.js"></script>"#;
-
-/// Render a post or page with its SEO tags and comments. `notices` says
-/// how sending a comment or the contact form went. A `preview` (a private
-/// link to something not published yet) isn't counted as a view, has no
-/// comments and asks search engines to stay away.
-async fn render_post(
-    state: &AppState,
-    mut post: Post,
-    headers: &HeaderMap,
-    session: &Session,
-    notices: &PostQuery,
-    preview: bool,
-) -> Response {
-    let comment_notice = notices.comment.as_deref();
-    if !preview && analytics::is_countable_view(headers, session).await {
-        let referrer = analytics::referrer_host(headers, &state.config.base_url);
-        analytics::record_view(post.id, referrer);
-    }
-
-    let site = settings::load(&state.pool).await;
-    let lang = site.language;
-    let content_html = crate::content::render(state, &post.content).await;
-    let content_html = crate::content::with_image_copies(&state.pool, &content_html).await;
-    let content_html = super::contact::with_form(
-        &content_html,
-        lang,
-        Some(post.id),
-        notices.contact.as_deref(),
-    );
-    let description = post.summary_or_beginning(META_DESCRIPTION_CHARS);
-    post.reading_time = reading_time(&post.content);
-    posts::load_tags_and_categories(&state.pool, std::slice::from_mut(&mut post)).await;
-
-    let path = if post.is_page && site.home_page == Some(post.id) {
-        "/".to_string()
-    } else {
-        post_path(&post.slug, post.is_page)
-    };
-    post.url = path.clone();
-    post.author_url = post.author_slug.as_deref().map(author_path);
-    show_dates(&mut post, &site);
-    let canonical_url = format!("{}{path}", state.config.base_url);
-    let tag_names: Vec<&str> = post.tags.iter().map(|t| t.name.as_str()).collect();
-    // A private draft link is a secret: the owner's code (analytics) would
-    // send its address elsewhere, so previews leave it out.
-    let seo_head = page_head(
-        state,
-        &site,
-        &SeoMeta {
-            title: &post.title,
-            description: &description,
-            canonical_url: &canonical_url,
-            image: post.cover_image.as_deref(),
-            kind: if post.is_page {
-                SeoKind::Website
-            } else {
-                SeoKind::Post {
-                    published_at: &post.published_at,
-                    updated_at: post.updated_at.as_deref(),
-                    tags: tag_names,
-                    author: post.author_name.as_deref(),
-                    author_url: post.author_url.as_deref(),
-                }
-            },
-            noindex: preview,
-        },
-        !preview,
-    );
-    // Formulas are drawn by KaTeX, loaded only on pages that have one.
-    let seo_head = if content_html.contains("data-math-style") {
-        format!("{seo_head}\n{MATH_HEAD}")
-    } else {
-        seo_head
-    };
-
-    let mut context = base_context(state, &site).await;
-    context.insert("seo_head", &seo_head);
-    context.insert("content_html", &content_html);
-
-    // The older and newer post, for links at the end (empty on pages).
-    let (previous_post, next_post) = if post.is_page {
-        (None, None)
-    } else {
-        posts::neighbours(&state.pool, &post).await
-    };
-    // Related posts, without the two just above.
-    if !post.is_page {
-        let mut related = posts::related(&state.pool, &post, RELATED_POSTS as i64 + 2).await;
-        related.retain(|other| {
-            let url = post_path(&other.slug, false);
-            ![&previous_post, &next_post]
-                .into_iter()
-                .flatten()
-                .any(|shown| shown.url == url)
-        });
-        related.truncate(RELATED_POSTS);
-        as_cards(state, &site, &mut related).await;
-        context.insert("related_posts", &related);
-
-        // Who wrote it: name, photo and a few words, as on their page.
-        let author = match &post.author_slug {
-            Some(slug) => users::find_listed_author(&state.pool, slug).await,
-            None => None,
-        };
-        context.insert("author", &author);
-    }
-    context.insert("previous_post", &previous_post);
-    context.insert("next_post", &next_post);
-
-    // A post's subscribe form leads back to the post. Private previews have
-    // none, and pages keep the one every page has.
-    if preview {
-        context.insert("subscribe_form", "");
-    } else if site.subscriptions_on && !post.is_page {
-        let action = format!("{path}/subscribe");
-        context.insert(
-            "subscribe_form",
-            &super::subscribe::form(lang, &action, notices.subscribe.as_deref()),
-        );
-    }
-
-    // Comments are for posts only. Themes check `comments_enabled`.
-    let comments_enabled = !post.is_page && !preview && site.comments != CommentMode::Off;
-    context.insert("comments_enabled", &comments_enabled);
-    if comments_enabled {
-        context.insert(
-            "comments",
-            &super::comments::approved_for(state, post.id, lang).await,
-        );
-        context.insert("comment_action", &format!("{path}/comments"));
-        context.insert(
-            "comment_notice",
-            &super::comments::notice(comment_notice).map(|n| lang.t(n)),
-        );
-    }
-
-    let templates: &[&str] = if post.is_page {
-        &["templates/page.html", "templates/post.html"]
-    } else {
-        &["templates/post.html"]
-    };
-    context.insert("post", &post);
-    let mut response = themes::render(state, templates, context, StatusCode::OK).await;
-    // So a copy kept for other visitors still counts as a view of this post.
-    if !preview {
-        response
-            .extensions_mut()
-            .insert(crate::server::page_cache::ViewOf(post.id));
-    }
-    response
-}
-
-/// Permanent redirect to the public post or page currently or formerly at `slug`.
-async fn redirect_to_slug(state: &AppState, slug: &str) -> Option<Response> {
-    for is_page in [false, true] {
-        if let Some(post) = posts::find_public(&state.pool, slug, is_page).await {
-            return Some(Redirect::permanent(&post_path(&post.slug, post.is_page)).into_response());
-        }
-    }
-    redirect_old_slug(state, slug).await
-}
-
-/// If `slug` is an old URL of a public post, redirect to its current URL.
-async fn redirect_old_slug(state: &AppState, slug: &str) -> Option<Response> {
-    let target = posts::moved_to(&state.pool, slug).await;
-
-    target.map(|(new_slug, is_page)| {
-        Redirect::permanent(&post_path(&new_slug, is_page)).into_response()
-    })
 }
 
 /// One page of posts matching `base_filter` (which posts are public, e.g.
@@ -819,7 +477,7 @@ async fn fetch_listing(
     )
     .await;
 
-    as_cards(state, site, &mut posts).await;
+    prepare_cards(state, site, &mut posts).await;
 
     let pagination = Pagination {
         current,
@@ -832,21 +490,21 @@ async fn fetch_listing(
 
 /// Ready posts for a list: post cards show a date, reading time, a short
 /// excerpt, tags and fields.
-async fn as_cards(state: &AppState, site: &Settings, posts: &mut [Post]) {
+pub(super) async fn prepare_cards(state: &AppState, site: &Settings, posts: &mut [Post]) {
     for post in posts.iter_mut() {
         post.url = post_path(&post.slug, post.is_page);
         post.author_url = post.author_slug.as_deref().map(author_path);
         post.reading_time = reading_time(&post.content);
-        show_dates(post, site);
+        fill_dates(post, site);
         // Themes print the excerpt with `| safe`, so it must be escaped here.
-        post.content = escape_html(&post.summary_or_beginning(EXCERPT_CHARS));
+        post.content = escape_html(&post.summary_or_excerpt(EXCERPT_CHARS));
     }
     posts::load_tags_and_categories(&state.pool, posts).await;
 }
 
 /// Fill in the dates themes show: `created_at` is the day it was published,
 /// and `updated_on` the day it was updated, if it was after that.
-fn show_dates(post: &mut Post, site: &Settings) {
+pub(super) fn fill_dates(post: &mut Post, site: &Settings) {
     let (lang, tz) = (site.language, site.timezone);
     post.created_at = display_date(lang, tz, &post.published_at);
     // Older dates may be stored as `2026-10-01T12:00`.
@@ -859,7 +517,7 @@ fn show_dates(post: &mut Post, site: &Settings) {
 }
 
 /// Add `page=N` to a URL, leaving it out for the first page.
-fn with_page(path: &str, page: i64) -> String {
+pub(super) fn page_url(path: &str, page: i64) -> String {
     let separator = if path.contains('?') { '&' } else { '?' };
     if page <= 1 {
         path.to_string()

@@ -1,8 +1,9 @@
 //! Writing posts, and what visitors (and search engines) see.
 
-use super::{TestSite, ADMIN_EMAIL, ADMIN_PASSWORD};
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
+
+use super::{ADMIN_EMAIL, ADMIN_PASSWORD, TestSite};
 
 #[tokio::test]
 async fn a_published_post_shows_up_everywhere() {
@@ -357,12 +358,16 @@ async fn posts_with_formulas_load_katex_and_others_dont() {
     site.new_visitor();
 
     let water = site.get("/post/water").await;
-    assert!(water
-        .body
-        .contains(r#"<span data-math-style="inline">H_2O</span>"#));
-    assert!(water
-        .body
-        .contains(r#"<script defer src="/static/katex/katex.min.js"></script>"#));
+    assert!(
+        water
+            .body
+            .contains(r#"<span data-math-style="inline">H_2O</span>"#)
+    );
+    assert!(
+        water
+            .body
+            .contains(r#"<script defer src="/static/katex/katex.min.js"></script>"#)
+    );
     let prices = site.get("/post/prices").await;
     assert!(prices.body.contains("It costs $5 and $10."));
     assert!(!prices.body.contains("katex"));
@@ -409,9 +414,11 @@ async fn a_draft_can_be_shared_with_a_private_link() {
     let preview = site.get(&link).await;
     assert_eq!(preview.status, StatusCode::OK);
     assert!(preview.body.contains("Spring menu"));
-    assert!(preview
-        .body
-        .contains(r#"<meta name="robots" content="noindex">"#));
+    assert!(
+        preview
+            .body
+            .contains(r#"<meta name="robots" content="noindex">"#)
+    );
     assert_eq!(preview.header("cache-control"), "no-store");
     assert_eq!(preview.header("referrer-policy"), "no-referrer");
     assert_eq!(site.get(&address).await.status, StatusCode::NOT_FOUND);
@@ -522,11 +529,12 @@ async fn a_page_called_archive_keeps_its_address() {
     )
     .await;
     site.new_visitor();
-    assert!(site
-        .get("/archive")
-        .await
-        .body
-        .contains("Our own list of old things."));
+    assert!(
+        site.get("/archive")
+            .await
+            .body
+            .contains("Our own list of old things.")
+    );
 }
 
 #[tokio::test]
@@ -549,7 +557,9 @@ async fn lists_of_posts_always_have_a_description_for_search_results() {
     assert!(home.contains(r#"<meta name="description" content="The latest posts on Test Blog.">"#));
     // Each tag page describes itself, instead of repeating the site's.
     let tag = site.get("/tag/garden").await.body;
-    assert!(tag.contains(r#"<meta name="description" content="Posts about Garden on Test Blog.">"#));
+    assert!(
+        tag.contains(r#"<meta name="description" content="Posts about Garden on Test Blog.">"#)
+    );
 }
 
 #[tokio::test]
@@ -603,11 +613,12 @@ async fn the_editor_reminds_about_pictures_without_a_description() {
     )
     .await;
     let reminder = "1 picture in this post has no description";
-    assert!(site
-        .get("/admin/posts/1/edit")
-        .await
-        .body
-        .contains(reminder));
+    assert!(
+        site.get("/admin/posts/1/edit")
+            .await
+            .body
+            .contains(reminder)
+    );
 
     site.post(
         "/admin/posts/1/edit",
@@ -618,11 +629,13 @@ async fn the_editor_reminds_about_pictures_without_a_description() {
         ],
     )
     .await;
-    assert!(!site
-        .get("/admin/posts/1/edit")
-        .await
-        .body
-        .contains(reminder));
+    assert!(
+        !site
+            .get("/admin/posts/1/edit")
+            .await
+            .body
+            .contains(reminder)
+    );
 }
 
 #[tokio::test]
@@ -716,13 +729,13 @@ async fn post_pages_read_small_indexes_not_every_post() {
     // pages a second.
     let site = TestSite::with_owner().await;
     for newer in [false, true] {
-        let plan = query_plan(&site, &crate::db::posts::neighbour_query(newer)).await;
+        let plan = query_plan(&site, &crate::db::posts::lists::neighbour_query(newer)).await;
         assert!(
             plan.contains("COVERING INDEX idx_posts_listed"),
             "older/newer post: {plan}"
         );
     }
-    let plan = query_plan(&site, &crate::db::tags::listed_query()).await;
+    let plan = query_plan(&site, &crate::db::tags::list_public_query()).await;
     assert!(
         plan.contains("COVERING INDEX idx_posts_listed"),
         "tags in use: {plan}"
@@ -731,7 +744,7 @@ async fn post_pages_read_small_indexes_not_every_post() {
     // instead of reading and sorting them all first.
     let plan = query_plan(
         &site,
-        &crate::db::posts::list_query(crate::db::posts::LISTED_POST_FILTER),
+        &crate::db::posts::lists::list_query(crate::db::posts::LISTED_POST_FILTER),
     )
     .await;
     assert!(
@@ -759,16 +772,19 @@ async fn a_news_site_is_ready_for_google_news() {
         site.get_as_visitor("/news-sitemap.xml").await.status,
         StatusCode::NOT_FOUND
     );
-    assert!(site
-        .get_as_visitor(&breaking)
-        .await
-        .body
-        .contains(r#""BlogPosting""#));
-    assert!(!site
-        .get_as_visitor("/robots.txt")
-        .await
-        .body
-        .contains("news-sitemap"));
+    assert!(
+        site.get_as_visitor(&breaking)
+            .await
+            .body
+            .contains(r#""BlogPosting""#)
+    );
+    assert!(
+        !site
+            .get_as_visitor("/robots.txt")
+            .await
+            .body
+            .contains("news-sitemap")
+    );
 
     let saved = site
         .post(
@@ -782,11 +798,12 @@ async fn a_news_site_is_ready_for_google_news() {
         .await;
     assert!(saved.body.contains("Saved."), "{}", saved.body);
 
-    assert!(site
-        .get_as_visitor(&breaking)
-        .await
-        .body
-        .contains(r#""NewsArticle""#));
+    assert!(
+        site.get_as_visitor(&breaking)
+            .await
+            .body
+            .contains(r#""NewsArticle""#)
+    );
     let news = site.get_as_visitor("/news-sitemap.xml").await;
     assert_eq!(news.status, StatusCode::OK);
     assert!(news.header("content-type").contains("xml"));
@@ -799,11 +816,12 @@ async fn a_news_site_is_ready_for_google_news() {
         assert!(news.body.contains(part), "{part}");
     }
     assert!(!news.body.contains("old-story"), "only the last two days");
-    assert!(site
-        .get_as_visitor("/robots.txt")
-        .await
-        .body
-        .contains("/news-sitemap.xml"));
+    assert!(
+        site.get_as_visitor("/robots.txt")
+            .await
+            .body
+            .contains("/news-sitemap.xml")
+    );
 }
 
 /// Save post 1 as someone who opened it when it had this `version`.

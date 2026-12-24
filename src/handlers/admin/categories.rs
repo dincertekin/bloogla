@@ -1,17 +1,18 @@
 //! Categories: listing, adding and removing the site's sections.
 
-use super::alert;
-use crate::app::models::{Category, CurrentUser};
-use crate::app::state::AppState;
-use crate::db::{categories, settings};
-use crate::i18n::Lang;
-
 use askama::Template;
 use axum::extract::{Extension, Path, State};
 use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Response};
 use axum_extra::extract::Form;
 use serde::Deserialize;
+
+use super::alert;
+use crate::app::models::{Category, CurrentUser};
+use crate::app::state::AppState;
+use crate::content::text::collapse_whitespace;
+use crate::db::{categories, settings};
+use crate::i18n::Lang;
 
 /// A category with the number of posts in it.
 pub struct CategoryRow {
@@ -61,7 +62,7 @@ pub async fn page(
     State(state): State<AppState>,
     Extension(me): Extension<CurrentUser>,
 ) -> impl IntoResponse {
-    let categories = categories::with_post_counts(&state.pool)
+    let categories = categories::list_with_post_counts(&state.pool)
         .await
         .into_iter()
         .map(|(category, post_count)| CategoryRow {
@@ -93,11 +94,6 @@ fn form_error(lang: Lang, message: &str) -> Response {
         .into_response()
 }
 
-/// A description as one paragraph, without line breaks or extra spaces.
-fn one_line(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
 /// POST /admin/categories/new -> Add a category.
 pub async fn create(
     State(state): State<AppState>,
@@ -115,7 +111,7 @@ pub async fn create(
         );
     }
 
-    let description = one_line(&form.description);
+    let description = collapse_whitespace(&form.description);
     if description.chars().count() > MAX_DESCRIPTION_CHARS {
         return form_error(me.lang, DESCRIPTION_TOO_LONG);
     }
@@ -152,7 +148,7 @@ pub async fn update(
     Path(id): Path<i64>,
     Form(form): Form<DescriptionForm>,
 ) -> Response {
-    let description = one_line(&form.description);
+    let description = collapse_whitespace(&form.description);
     if description.chars().count() > MAX_DESCRIPTION_CHARS {
         return alert(me.lang, "error", DESCRIPTION_TOO_LONG);
     }

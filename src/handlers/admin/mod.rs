@@ -23,14 +23,14 @@ pub mod themes;
 pub mod updates;
 pub mod users;
 
-use crate::i18n::Lang;
-
 use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Response};
 
+use crate::i18n::Lang;
+
 /// Why an upload saved with [`save_upload`] didn't arrive.
 #[derive(Debug, PartialEq)]
-pub enum UploadProblem {
+pub enum UploadError {
     /// Over the size limit.
     TooLarge,
     /// Cut short (the connection dropped).
@@ -48,20 +48,20 @@ pub async fn save_upload(
     field: &str,
     path: &std::path::Path,
     max_bytes: u64,
-) -> Result<(), UploadProblem> {
+) -> Result<(), UploadError> {
     use tokio::io::AsyncWriteExt;
 
     let interrupted = |e: axum::extract::multipart::MultipartError| {
         if e.status() == StatusCode::PAYLOAD_TOO_LARGE {
-            UploadProblem::TooLarge
+            UploadError::TooLarge
         } else {
-            UploadProblem::Interrupted
+            UploadError::Interrupted
         }
     };
     if let Some(parent) = path.parent() {
         tokio::fs::create_dir_all(parent)
             .await
-            .map_err(|_| UploadProblem::NoSpace)?;
+            .map_err(|_| UploadError::NoSpace)?;
     }
     while let Some(mut upload) = multipart.next_field().await.map_err(interrupted)? {
         if upload.name() != Some(field) {
@@ -69,26 +69,26 @@ pub async fn save_upload(
         }
         let mut file = tokio::fs::File::create(path)
             .await
-            .map_err(|_| UploadProblem::NoSpace)?;
+            .map_err(|_| UploadError::NoSpace)?;
         let mut size = 0u64;
         while let Some(chunk) = upload.chunk().await.map_err(interrupted)? {
             size += chunk.len() as u64;
             if size > max_bytes {
-                return Err(UploadProblem::TooLarge);
+                return Err(UploadError::TooLarge);
             }
             file.write_all(&chunk)
                 .await
-                .map_err(|_| UploadProblem::NoSpace)?;
+                .map_err(|_| UploadError::NoSpace)?;
         }
-        file.flush().await.map_err(|_| UploadProblem::NoSpace)?;
+        file.flush().await.map_err(|_| UploadError::NoSpace)?;
         return Ok(());
     }
-    Err(UploadProblem::Missing)
+    Err(UploadError::Missing)
 }
 
 /// Lets a handler return an admin template as its answer: the template is
 /// turned into HTML, or a plain 500 page if that fails (it only can when a
-/// template has a bug). The askama_axum crate used to write this for us,
+/// template has a bug). The `askama_axum` crate used to write this for us,
 /// but it only works with older versions of axum.
 fn render_template(template: &impl askama::Template) -> Response {
     match template.render() {

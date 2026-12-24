@@ -13,17 +13,18 @@
 //! - `install`: writing and upgrading the bundled themes
 //! - `options`: the settings a theme offers (colors, texts...)
 
-use crate::app::state::AppState;
-
-use axum::http::{header, HeaderValue, StatusCode};
-use axum::response::{Html, IntoResponse, Response};
-use rust_embed::RustEmbed;
-use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 use std::time::SystemTime;
+
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::response::{Html, IntoResponse, Response};
+use rust_embed::RustEmbed;
+use serde::Deserialize;
 use tera::Tera;
+
+use crate::app::state::AppState;
 
 mod boxes;
 mod install;
@@ -492,10 +493,10 @@ pub async fn render(
     let site = crate::db::settings::load(&state.pool).await;
     let chosen = site.active_theme.clone();
 
-    if cfg!(debug_assertions) {
-        if let Ok(mut themes) = state.themes.write() {
-            themes.reload_if_changed(&chosen);
-        }
+    if cfg!(debug_assertions)
+        && let Ok(mut themes) = state.themes.write()
+    {
+        themes.reload_if_changed(&chosen);
     }
 
     let Ok(themes) = state.themes.read() else {
@@ -589,9 +590,10 @@ mod tests {
             tera.render("templates/pagination.html", &context).unwrap(),
             "mine"
         );
-        assert!(tera
-            .get_template_names()
-            .any(|t| t == "templates/comments.html"));
+        assert!(
+            tera.get_template_names()
+                .any(|t| t == "templates/comments.html")
+        );
     }
 
     #[test]

@@ -1,7 +1,8 @@
 //! First-run setup, signing in and out, and resetting a forgotten password.
 
-use super::{TestSite, ADMIN_EMAIL, ADMIN_PASSWORD, SETUP_CODE};
 use axum::http::StatusCode;
+
+use super::{ADMIN_EMAIL, ADMIN_PASSWORD, SETUP_CODE, TestSite};
 
 #[tokio::test]
 async fn a_new_site_sends_everyone_to_setup() {
@@ -37,16 +38,20 @@ async fn setup_needs_the_code_and_a_strong_password() {
     let dashboard = site.get("/admin").await;
     assert_eq!(dashboard.status, StatusCode::OK);
     assert!(dashboard.body.contains("Your site is ready."));
-    assert!(!site
-        .get("/admin")
-        .await
-        .body
-        .contains("Your site is ready."));
-    assert!(!site
-        .get("/admin?welcome=1")
-        .await
-        .body
-        .contains("Your site is ready."));
+    assert!(
+        !site
+            .get("/admin")
+            .await
+            .body
+            .contains("Your site is ready.")
+    );
+    assert!(
+        !site
+            .get("/admin?welcome=1")
+            .await
+            .body
+            .contains("Your site is ready.")
+    );
     assert_eq!(site.get("/setup").await.location(), "/admin");
 }
 
@@ -80,11 +85,12 @@ async fn forgot_password_explains_what_to_do_without_email() {
     site.new_visitor();
     let page = site.get("/admin/forgot-password").await;
     assert!(page.body.contains("bloogla reset-password"));
-    assert!(site
-        .get("/admin/login")
-        .await
-        .body
-        .contains("/admin/forgot-password"));
+    assert!(
+        site.get("/admin/login")
+            .await
+            .body
+            .contains("/admin/forgot-password")
+    );
 }
 
 #[tokio::test]
@@ -104,11 +110,12 @@ async fn a_reset_link_sets_a_new_password_once() {
     let form = site.get(&link).await;
     assert!(form.body.contains("name=\"token\""));
     assert_eq!(form.header("cache-control"), "no-store");
-    assert!(site
-        .get("/admin/reset-password?token=nope")
-        .await
-        .body
-        .contains("/admin/forgot-password"));
+    assert!(
+        site.get("/admin/reset-password?token=nope")
+            .await
+            .body
+            .contains("/admin/forgot-password")
+    );
 
     let new_password = "Another-Good-Pass-7";
     let saved = site
@@ -171,11 +178,13 @@ async fn every_admin_screen_opens() {
     let dashboard = site.get("/admin").await;
     assert!(dashboard.body.contains("Hide the first steps"));
     site.post("/admin/checklist/hide", &[]).await;
-    assert!(!site
-        .get("/admin")
-        .await
-        .body
-        .contains("Hide the first steps"));
+    assert!(
+        !site
+            .get("/admin")
+            .await
+            .body
+            .contains("Hide the first steps")
+    );
 }
 
 #[tokio::test]
@@ -223,17 +232,19 @@ async fn every_password_field_gets_a_translated_eye_button() {
         assert!(setup.contains(r#"data-show-password="Show password""#));
     }
     let mut site = TestSite::with_owner().await;
-    assert!(site
-        .get("/admin/settings")
-        .await
-        .body
-        .contains(r#"data-hide-password="Hide password""#));
+    assert!(
+        site.get("/admin/settings")
+            .await
+            .body
+            .contains(r#"data-hide-password="Hide password""#)
+    );
     site.new_visitor();
-    assert!(site
-        .get("/admin/login")
-        .await
-        .body
-        .contains(r#"data-show-password="Show password""#));
+    assert!(
+        site.get("/admin/login")
+            .await
+            .body
+            .contains(r#"data-show-password="Show password""#)
+    );
 }
 
 #[tokio::test]

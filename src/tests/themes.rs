@@ -2,8 +2,9 @@
 //! for mistakes (like a misspelled variable) when they're used, so this
 //! opens each page with real content.
 
-use super::TestSite;
 use axum::http::StatusCode;
+
+use super::TestSite;
 
 #[tokio::test]
 async fn every_bundled_theme_shows_every_page() {
@@ -400,7 +401,7 @@ async fn each_themes_own_options_change_its_pages() {
         async move {
             crate::db::settings::save(&pool, &[(key, value.to_string())])
                 .await
-                .unwrap()
+                .unwrap();
         }
     };
 

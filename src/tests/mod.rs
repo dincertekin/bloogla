@@ -26,6 +26,9 @@
 //! - `upgrades`: databases from other versions
 //! - `videos`: short videos in Media
 
+// A test that walks through a whole feature is easier to follow in one piece.
+#![allow(clippy::too_many_lines)]
+
 mod accessibility;
 mod account_changes;
 mod authors;
@@ -55,21 +58,22 @@ mod trash;
 mod upgrades;
 mod videos;
 
-use crate::app::config::Config;
-use crate::app::state::AppState;
-
-use axum::body::Body;
-use axum::extract::ConnectInfo;
-use axum::http::{header, HeaderMap, Request, StatusCode};
-use axum::Router;
-use sqlx::SqlitePool;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, RwLock};
+
+use axum::Router;
+use axum::body::Body;
+use axum::extract::ConnectInfo;
+use axum::http::{HeaderMap, Request, StatusCode, header};
+use sqlx::SqlitePool;
 use tower::ServiceExt;
 use tower_sessions::SessionManagerLayer;
 use tower_sessions_sqlx_store::SqliteStore;
+
+use crate::app::config::Config;
+use crate::app::state::AppState;
 
 pub const ADMIN_EMAIL: &str = "owner@example.com";
 pub const ADMIN_PASSWORD: &str = "Correct-Horse-9-Battery";
@@ -171,15 +175,14 @@ impl TestSite {
             themes: Arc::new(RwLock::new(crate::services::themes::Themes::load())),
             setup_pending: Arc::new(AtomicBool::new(true)),
             setup_code: SETUP_CODE.into(),
-            newer_release: Default::default(),
-            page_cache: Default::default(),
+            newer_release: Arc::default(),
+            page_cache: Arc::default(),
         };
         let newer_release = state.newer_release.clone();
         let themes = state.themes.clone();
         let store = SqliteStore::new(pool.clone());
         store.migrate().await.expect("session table");
-        let app =
-            crate::server::routes::build(state, SessionManagerLayer::new(store)).expect("routes");
+        let app = crate::server::routes::build(state, SessionManagerLayer::new(store));
 
         let random = crate::app::security::random_hex(3);
         let bytes = u32::from_str_radix(&random, 16).unwrap_or(1).to_be_bytes();

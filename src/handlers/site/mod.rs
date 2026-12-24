@@ -8,16 +8,17 @@ pub mod feeds;
 pub mod pages;
 pub mod subscribe;
 
-use crate::app::state::AppState;
-use crate::content::seo::{render_head, SeoKind, SeoMeta, SiteInfo};
-use crate::db::settings::{self, Settings};
-
-use axum::http::{HeaderMap, StatusCode};
-use axum::response::Response;
 use std::collections::{HashMap, VecDeque};
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::Response;
+
+use crate::app::state::AppState;
+use crate::content::seo::{SeoKind, SeoMeta, SiteInfo, render_head};
+use crate::db::settings::{self, Settings};
 
 /// Form submissions (comments) a visitor may send per
 /// [`RATE_WINDOW`].
@@ -38,8 +39,8 @@ fn site_description(site: &Settings) -> String {
 /// Context every theme template receives: site info, menu, tags, categories and default
 /// SEO tags.
 async fn base_context(state: &AppState, site: &Settings) -> tera::Context {
-    let tags = crate::db::tags::listed(&state.pool).await;
-    let categories = crate::db::categories::listed(&state.pool).await;
+    let tags = crate::db::tags::list_public(&state.pool).await;
+    let categories = crate::db::categories::list_public(&state.pool).await;
     let seo_head = seo_head(
         state,
         site,
@@ -107,11 +108,10 @@ fn page_head(state: &AppState, site: &Settings, meta: &SeoMeta, owner_code: bool
     }
     // Checked again in case the database was edited by hand.
     if let Ok(code) = crate::content::seo::check_head_code(&site.head_code, site.allow_outside_code)
+        && !code.is_empty()
     {
-        if !code.is_empty() {
-            head.push('\n');
-            head.push_str(&code);
-        }
+        head.push('\n');
+        head.push_str(&code);
     }
     head
 }
@@ -159,7 +159,7 @@ static RECENT: Mutex<Option<HashMap<IpAddr, VecDeque<Instant>>>> = Mutex::new(No
 
 /// Rate limit shared by public forms. Records a submission from the visitor
 /// and returns false when they've sent too many lately.
-pub fn allow_from(state: &AppState, peer: SocketAddr, headers: &HeaderMap) -> bool {
+pub fn is_within_rate_limit(state: &AppState, peer: SocketAddr, headers: &HeaderMap) -> bool {
     let ip = crate::handlers::client_ip(state, peer, headers);
     let Ok(mut guard) = RECENT.lock() else {
         return true;

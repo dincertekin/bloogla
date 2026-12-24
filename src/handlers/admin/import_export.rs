@@ -2,19 +2,19 @@
 //! posts out. Admins only. The work is in `services/import/` and
 //! `services/export.rs`.
 
-use super::UploadProblem;
-use crate::app::models::CurrentUser;
-use crate::app::security::log_event;
-use crate::app::state::AppState;
-use crate::services::import::{self, wordpress, Progress, Report, Summary, View};
-
 use askama::Template;
 use axum::body::Body;
 use axum::extract::{Extension, Multipart, State};
-use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum_extra::extract::Form;
 use serde::Deserialize;
+
+use super::UploadError;
+use crate::app::models::CurrentUser;
+use crate::app::security::log_event;
+use crate::app::state::AppState;
+use crate::services::import::{self, ImportError, Progress, Report, Summary, View};
 
 /// The Import card: the upload form, a checked file, the progress or the
 /// report, whichever the import is at.
@@ -30,7 +30,7 @@ pub struct ImportCard {
 impl ImportCard {
     /// The card for where the import is now.
     pub fn now() -> Self {
-        match import::now() {
+        match import::view() {
             View::Idle => Self::default(),
             View::Checked(summary) => Self {
                 checked: Some(summary),
@@ -88,15 +88,17 @@ pub async fn check(
     let received = super::save_upload(multipart, "file", &file, import::MAX_FILE_BYTES)
         .await
         .map_err(|problem| match problem {
-            UploadProblem::TooLarge => "The file is too large to import (the limit is 200 MB).",
-            UploadProblem::Interrupted => "The upload didn't finish. Please try again.",
-            UploadProblem::NoSpace => {
+            UploadError::TooLarge => "The file is too large to import (the limit is 200 MB).",
+            UploadError::Interrupted => "The upload didn't finish. Please try again.",
+            UploadError::NoSpace => {
                 "There isn't enough free disk space on the server to read this file."
             }
-            UploadProblem::Missing => wordpress::NOT_WORDPRESS,
+            UploadError::Missing => ImportError::NotWordPress.message(),
         });
     let checked = match received {
-        Ok(()) => import::check(&state, &file).await,
+        Ok(()) => import::check(&state, &file)
+            .await
+            .map_err(ImportError::message),
         Err(message) => Err(message),
     };
     let _ = tokio::fs::remove_file(&file).await;
@@ -130,7 +132,7 @@ pub async fn start(
             log_event("import_started", &[("user", &me.email)]);
             ImportCard::now()
         }
-        Err(message) => ImportCard::with_error(message),
+        Err(e) => ImportCard::with_error(e.message()),
     };
     ImportTemplate { me, import }.into_response()
 }
@@ -185,13 +187,11 @@ pub async fn export_markdown(
 ) -> Response {
     let archive = crate::services::backup::timestamped_path("export-").with_extension("zip");
     let written = match archive.parent().map(std::fs::create_dir_all) {
-        Some(Err(e)) => Err(e.to_string()),
+        Some(Err(e)) => Err(e),
         _ => crate::services::export::write_markdown_archive(&state, &archive).await,
     };
     let file = match written {
-        Ok(()) => tokio::fs::File::open(&archive)
-            .await
-            .map_err(|e| e.to_string()),
+        Ok(()) => tokio::fs::File::open(&archive).await,
         Err(e) => Err(e),
     };
     // The open file keeps its contents, so the name can go right away and no

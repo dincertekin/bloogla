@@ -10,6 +10,8 @@ fn is_singular(n: i64) -> bool {
     n % 10 == 1 && n % 100 != 11
 }
 
+// One translation per line, however long, so languages are easy to compare.
+#[rustfmt::skip]
 pub const LANGUAGE: Language = Language {
     code: "lt",
     name: "Lietuvių",

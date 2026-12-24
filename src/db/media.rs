@@ -2,10 +2,10 @@
 //! pictures' smaller copies.
 //! The files themselves are in `uploads/`; this is the list of them.
 
-use crate::app::models::Media;
-use crate::db::or_log;
-
 use sqlx::SqlitePool;
+
+use crate::app::models::Media;
+use crate::db::unwrap_or_log;
 
 /// A picture's file, its 800px and 400px copies, width and height.
 pub type PictureCopies = (
@@ -30,8 +30,8 @@ pub struct NewMedia<'a> {
 }
 
 /// Every picture and video, newest first.
-pub async fn all(pool: &SqlitePool) -> Vec<Media> {
-    or_log(
+pub async fn list(pool: &SqlitePool) -> Vec<Media> {
+    unwrap_or_log(
         sqlx::query_as(
             "SELECT id, filename, small_filename, thumb_filename, original_name, alt_text,
                     size_bytes, width, height
@@ -45,7 +45,7 @@ pub async fn all(pool: &SqlitePool) -> Vec<Media> {
 
 /// The smaller copies of the pictures with these file names, read in one
 /// query for a whole post.
-pub async fn copies_of(pool: &SqlitePool, filenames: &[&str]) -> Vec<PictureCopies> {
+pub async fn list_copies(pool: &SqlitePool, filenames: &[&str]) -> Vec<PictureCopies> {
     if filenames.is_empty() {
         return Vec::new();
     }
@@ -58,11 +58,11 @@ pub async fn copies_of(pool: &SqlitePool, filenames: &[&str]) -> Vec<PictureCopi
     for name in filenames {
         query = query.bind(*name);
     }
-    or_log(query.fetch_all(pool).await, "find picture copies")
+    unwrap_or_log(query.fetch_all(pool).await, "find picture copies")
 }
 
 /// Add a picture or video whose files are already saved.
-pub async fn add(pool: &SqlitePool, media: &NewMedia<'_>) -> Result<(), sqlx::Error> {
+pub async fn create(pool: &SqlitePool, media: &NewMedia<'_>) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO media (filename, small_filename, thumb_filename, original_name, mime_type,
                             size_bytes, width, height)
@@ -95,7 +95,7 @@ pub async fn set_alt_text(pool: &SqlitePool, id: i64, alt_text: &str) -> Result<
 /// picture, then its copies) so they can be removed from `uploads/` too.
 /// `None` when there is no such picture.
 pub async fn delete(pool: &SqlitePool, id: i64) -> Option<Vec<String>> {
-    let files: Option<(String, Option<String>, Option<String>)> = or_log(
+    let files: Option<(String, Option<String>, Option<String>)> = unwrap_or_log(
         sqlx::query_as(
             "DELETE FROM media WHERE id = ? RETURNING filename, small_filename, thumb_filename",
         )
@@ -115,8 +115,8 @@ pub async fn delete(pool: &SqlitePool, id: i64) -> Option<Vec<String>> {
 
 /// JPEG and PNG pictures wider than `width` that have no 400px copy yet:
 /// `(id, file name)`.
-pub async fn without_thumb(pool: &SqlitePool, width: u32) -> Vec<(i64, String)> {
-    or_log(
+pub async fn list_without_thumb(pool: &SqlitePool, width: u32) -> Vec<(i64, String)> {
+    unwrap_or_log(
         sqlx::query_as(
             "SELECT id, filename FROM media
              WHERE thumb_filename IS NULL AND width > ?

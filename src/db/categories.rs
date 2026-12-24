@@ -1,10 +1,11 @@
 //! Categories: a site's sections, set up in Admin → Categories and picked
 //! from a list in the editor. Tags are the free-form keywords next to them.
 
-use crate::app::models::Category;
+use std::collections::HashMap;
 
 use sqlx::{SqliteConnection, SqlitePool};
-use std::collections::HashMap;
+
+use crate::app::models::Category;
 
 /// URL slug for a category name.
 pub fn slugify(name: &str) -> String {
@@ -12,8 +13,8 @@ pub fn slugify(name: &str) -> String {
 }
 
 /// Every category, by name (for the editor's list).
-pub async fn all(pool: &SqlitePool) -> Vec<Category> {
-    crate::db::or_log(
+pub async fn list(pool: &SqlitePool) -> Vec<Category> {
+    crate::db::unwrap_or_log(
         sqlx::query_as::<_, Category>(
             "SELECT id, name, slug, description FROM categories ORDER BY name ASC",
         )
@@ -24,10 +25,10 @@ pub async fn all(pool: &SqlitePool) -> Vec<Category> {
 }
 
 /// Categories with at least one public post, by name: the ones the site
-/// shows. Read like [`crate::db::tags::listed`], for the same reason.
-pub async fn listed(pool: &SqlitePool) -> Vec<Category> {
+/// shows. Read like [`crate::db::tags::list_public`], for the same reason.
+pub async fn list_public(pool: &SqlitePool) -> Vec<Category> {
     let filter = crate::db::posts::LISTED_POST_FILTER;
-    crate::db::or_log(
+    crate::db::unwrap_or_log(
         sqlx::query_as::<_, Category>(&format!(
             "SELECT id, name, slug, description FROM categories
              WHERE id IN (SELECT pc.category_id FROM post_categories pc
@@ -42,9 +43,9 @@ pub async fn listed(pool: &SqlitePool) -> Vec<Category> {
 }
 
 /// A category with at least one public post, for its page on the site.
-pub async fn find_listed_by_slug(pool: &SqlitePool, slug: &str) -> Option<Category> {
+pub async fn find_public_by_slug(pool: &SqlitePool, slug: &str) -> Option<Category> {
     let filter = crate::db::posts::LISTED_POST_FILTER;
-    crate::db::or_log(
+    crate::db::unwrap_or_log(
         sqlx::query_as::<_, Category>(&format!(
             "SELECT id, name, slug, description FROM categories
              WHERE slug = ? AND EXISTS (SELECT 1 FROM post_categories pc
@@ -59,7 +60,7 @@ pub async fn find_listed_by_slug(pool: &SqlitePool, slug: &str) -> Option<Catego
 }
 
 /// Categories of several posts, keyed by post id.
-pub async fn for_posts(pool: &SqlitePool, post_ids: &[i64]) -> HashMap<i64, Vec<Category>> {
+pub async fn list_for_posts(pool: &SqlitePool, post_ids: &[i64]) -> HashMap<i64, Vec<Category>> {
     if post_ids.is_empty() {
         return HashMap::new();
     }
@@ -89,8 +90,8 @@ pub async fn for_posts(pool: &SqlitePool, post_ids: &[i64]) -> HashMap<i64, Vec<
 }
 
 /// Every category with how many posts are in it, by name (Admin → Categories).
-pub async fn with_post_counts(pool: &SqlitePool) -> Vec<(Category, i64)> {
-    let rows: Vec<(i64, String, String, String, i64)> = crate::db::or_log(
+pub async fn list_with_post_counts(pool: &SqlitePool) -> Vec<(Category, i64)> {
+    let rows: Vec<(i64, String, String, String, i64)> = crate::db::unwrap_or_log(
         sqlx::query_as(
             "SELECT c.id, c.name, c.slug, c.description, COUNT(pc.post_id)
              FROM categories c LEFT JOIN post_categories pc ON pc.category_id = c.id
@@ -156,7 +157,7 @@ pub async fn delete(pool: &SqlitePool, id: i64) -> Result<bool, sqlx::Error> {
 
 /// Ids of the categories named `names`, adding the ones that don't exist yet
 /// (for imports). A name that matches an existing category reuses it.
-pub async fn ids_for_names(pool: &SqlitePool, names: &[String]) -> Vec<i64> {
+pub async fn find_or_create_ids(pool: &SqlitePool, names: &[String]) -> Vec<i64> {
     let mut ids = Vec::new();
     for name in names {
         let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -165,7 +166,7 @@ pub async fn ids_for_names(pool: &SqlitePool, names: &[String]) -> Vec<i64> {
         }
         let slug = slugify(&name);
         let _ = create(pool, &name, &slug, "").await;
-        let id: Option<i64> = crate::db::or_log(
+        let id: Option<i64> = crate::db::unwrap_or_log(
             sqlx::query_scalar("SELECT id FROM categories WHERE slug = ? OR name = ?")
                 .bind(&slug)
                 .bind(&name)

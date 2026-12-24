@@ -1,8 +1,8 @@
 //! Data types shared across Bloogla: posts, tags, categories, media, people.
 
-use crate::i18n::Lang;
-
 use serde::{Deserialize, Serialize};
+
+use crate::i18n::Lang;
 
 #[derive(Debug, Clone, Default, sqlx::FromRow, Serialize)]
 pub struct Post {
@@ -63,7 +63,7 @@ pub struct Post {
 impl Post {
     /// What lists, search results and emails say about it: the writer's own
     /// summary, or the beginning of the text.
-    pub fn summary_or_beginning(&self, max_chars: usize) -> String {
+    pub fn summary_or_excerpt(&self, max_chars: usize) -> String {
         if self.summary.is_empty() {
             crate::content::markdown::excerpt(&self.content, max_chars)
         } else {
@@ -220,7 +220,7 @@ impl Badges {
     /// What `user` should see right now.
     pub async fn load(state: &crate::app::state::AppState, user: &CurrentUser) -> Self {
         let pending_comments = if user.can_edit_all() {
-            crate::db::comments::count_waiting(&state.pool).await
+            crate::db::comments::count_pending(&state.pool).await
         } else {
             0
         };
@@ -396,7 +396,7 @@ impl PostForm {
             title: self.title.clone(),
             slug,
             content: self.content.clone(),
-            summary: crate::content::text::short_summary(&self.summary),
+            summary: crate::content::text::normalize_summary(&self.summary),
             cover_image: self.cover_image.clone().filter(|c| !c.trim().is_empty()),
             status: status.to_string(),
             published_at,

@@ -2,8 +2,9 @@
 //! for the password, sign other devices out and cancel older reset links.
 //! (From pull requests #18, #21 and #26 by Rashandd and enstalha.)
 
-use super::{TestSite, ADMIN_EMAIL, ADMIN_PASSWORD};
 use axum::http::StatusCode;
+
+use super::{ADMIN_EMAIL, ADMIN_PASSWORD, TestSite};
 
 const NEW_EMAIL: &str = "someone-else@example.com";
 
@@ -43,8 +44,8 @@ async fn second_device(site: &mut TestSite) -> Option<String> {
 }
 
 /// Whether a device with `cookie` is still signed in.
-async fn signed_in(site: &mut TestSite, cookie: &Option<String>) -> bool {
-    let mine = std::mem::replace(&mut site.cookie, cookie.clone());
+async fn signed_in(site: &mut TestSite, cookie: Option<&String>) -> bool {
+    let mine = std::mem::replace(&mut site.cookie, cookie.cloned());
     let page = site.get("/admin").await;
     site.cookie = mine;
     page.status == StatusCode::OK
@@ -74,9 +75,11 @@ async fn changing_your_email_needs_your_password() {
         .post("/admin/profile", &[("name", "Owner"), ("email", NEW_EMAIL)])
         .await;
     assert_eq!(without.status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert!(without
-        .body
-        .contains("Enter your current password to change your email."));
+    assert!(
+        without
+            .body
+            .contains("Enter your current password to change your email.")
+    );
     let wrong = site
         .post(
             "/admin/profile",
@@ -123,8 +126,8 @@ async fn a_new_email_signs_out_other_devices_and_cancels_reset_links() {
     assert_eq!(right.header("hx-trigger"), "reload-page");
 
     let mine = site.cookie.clone();
-    assert!(signed_in(&mut site, &mine).await);
-    assert!(!signed_in(&mut site, &other).await);
+    assert!(signed_in(&mut site, mine.as_ref()).await);
+    assert!(!signed_in(&mut site, other.as_ref()).await);
     assert!(!link_works(&mut site, &link).await);
 }
 
@@ -252,7 +255,11 @@ async fn turning_on_two_factor_needs_your_password() {
     assert_eq!(wrong.status, StatusCode::UNPROCESSABLE_ENTITY);
     // (The page writes the apostrophe as an HTML code.)
     assert!(wrong.body.contains("Your current password isn"));
-    assert!(crate::db::users::two_factor(&site.pool, 1).await.is_none());
+    assert!(
+        crate::db::users::find_two_factor(&site.pool, 1)
+            .await
+            .is_none()
+    );
 
     let right = site
         .post(
@@ -269,7 +276,7 @@ async fn turning_on_two_factor_needs_your_password() {
         "/admin/profile#two-factor"
     );
     // The other device signed in without a code, so it's signed out.
-    assert!(!signed_in(&mut site, &other).await);
+    assert!(!signed_in(&mut site, other.as_ref()).await);
 }
 
 #[tokio::test]
@@ -301,7 +308,7 @@ async fn new_recovery_codes_need_your_password() {
     );
     let codes = site.get("/admin/profile/two-factor/codes").await;
     assert!(codes.body.contains("Save your recovery codes"));
-    assert!(!signed_in(&mut site, &other).await);
+    assert!(!signed_in(&mut site, other.as_ref()).await);
 }
 
 /// A name is needed everywhere one is typed: at setup, in Profile and for a

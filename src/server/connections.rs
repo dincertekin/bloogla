@@ -5,15 +5,16 @@
 //! nothing. So connections that stay silent are closed after a while;
 //! browsers open a new one by themselves when they need it.
 
-use axum_server::accept::Accept;
-use axum_server::{Handle, Server};
-use hyper_util::rt::TokioTimer;
 use std::future::Future;
 use std::io;
 use std::net::{SocketAddr, TcpListener};
 use std::pin::Pin;
 use std::task::{Context, Poll};
 use std::time::Duration;
+
+use axum_server::accept::Accept;
+use axum_server::{Handle, Server};
+use hyper_util::rt::TokioTimer;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::TcpStream;
 use tokio::time::Sleep;
@@ -21,40 +22,40 @@ use tokio::time::Sleep;
 /// How long a visitor may take to send a request's address and headers, and
 /// how long a connection may wait for its next request. It doesn't limit how
 /// long an upload, a download or making a page takes.
-const IDLE: Duration = Duration::from_secs(30);
+const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How long setting up a connection (the HTTPS handshake) may take.
-const SETUP: Duration = Duration::from_secs(10);
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// When Bloogla stops, how long visitors get to finish what they're loading.
-const FINISH: Duration = Duration::from_secs(10);
+const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// A server on `listener` that stops after `shutdown`. `acceptor` sets up
 /// each connection: HTTPS (see `tls`), or nothing for plain HTTP.
-pub fn server<A>(
+pub fn build_server<A>(
     listener: TcpListener,
     acceptor: A,
     shutdown: impl Future<Output = ()> + Send + 'static,
-) -> io::Result<Server<SocketAddr, Timed<A>>> {
-    with_limits(listener, acceptor, shutdown, IDLE)
+) -> io::Result<Server<SocketAddr, TimeoutAcceptor<A>>> {
+    build_server_with_timeout(listener, acceptor, shutdown, IDLE_TIMEOUT)
 }
 
-fn with_limits<A>(
+fn build_server_with_timeout<A>(
     listener: TcpListener,
     acceptor: A,
     shutdown: impl Future<Output = ()> + Send + 'static,
     idle: Duration,
-) -> io::Result<Server<SocketAddr, Timed<A>>> {
+) -> io::Result<Server<SocketAddr, TimeoutAcceptor<A>>> {
     let handle = Handle::new();
     let stopping = handle.clone();
     tokio::spawn(async move {
         shutdown.await;
-        stopping.graceful_shutdown(Some(FINISH));
+        stopping.graceful_shutdown(Some(SHUTDOWN_TIMEOUT));
     });
 
     let mut server = axum_server::from_tcp(listener)?
         .handle(handle)
-        .acceptor(Timed { acceptor, idle });
+        .acceptor(TimeoutAcceptor { acceptor, idle });
     let builder = server.http_builder();
     // Without a timer, hyper ignores its time limits.
     builder
@@ -72,17 +73,17 @@ fn with_limits<A>(
 /// Sets up connections with `acceptor`, and gives up on ones that take too
 /// long or never send anything.
 #[derive(Clone)]
-pub struct Timed<A> {
+pub struct TimeoutAcceptor<A> {
     acceptor: A,
     idle: Duration,
 }
 
-impl<A, S> Accept<TcpStream, S> for Timed<A>
+impl<A, S> Accept<TcpStream, S> for TimeoutAcceptor<A>
 where
     A: Accept<TcpStream, S>,
     A::Future: Send + 'static,
 {
-    type Stream = FirstByte<A::Stream>;
+    type Stream = FirstByteTimeout<A::Stream>;
     type Service = A::Service;
     type Future = Pin<Box<dyn Future<Output = io::Result<(Self::Stream, Self::Service)>> + Send>>;
 
@@ -90,22 +91,22 @@ where
         let accepting = self.acceptor.accept(stream, service);
         let idle = self.idle;
         Box::pin(async move {
-            let (stream, service) = tokio::time::timeout(SETUP, accepting).await??;
+            let (stream, service) = tokio::time::timeout(HANDSHAKE_TIMEOUT, accepting).await??;
             let waiting = Some(Box::pin(tokio::time::sleep(idle)));
-            Ok((FirstByte { stream, waiting }, service))
+            Ok((FirstByteTimeout { stream, waiting }, service))
         })
     }
 }
 
 /// A connection that's closed when nothing arrives on it at first. (hyper's
 /// own time limit only starts with the first byte.)
-pub struct FirstByte<S> {
+pub struct FirstByteTimeout<S> {
     stream: S,
     /// Runs out when the visitor stays silent; `None` once they've spoken.
     waiting: Option<Pin<Box<Sleep>>>,
 }
 
-impl<S: AsyncRead + Unpin> AsyncRead for FirstByte<S> {
+impl<S: AsyncRead + Unpin> AsyncRead for FirstByteTimeout<S> {
     fn poll_read(
         mut self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -114,17 +115,17 @@ impl<S: AsyncRead + Unpin> AsyncRead for FirstByte<S> {
         let answer = Pin::new(&mut self.stream).poll_read(cx, buffer);
         if answer.is_ready() {
             self.waiting = None;
-        } else if let Some(waiting) = &mut self.waiting {
-            if waiting.as_mut().poll(cx).is_ready() {
-                return Poll::Ready(Err(io::ErrorKind::TimedOut.into()));
-            }
+        } else if let Some(waiting) = &mut self.waiting
+            && waiting.as_mut().poll(cx).is_ready()
+        {
+            return Poll::Ready(Err(io::ErrorKind::TimedOut.into()));
         }
         answer
     }
 }
 
 /// Sending isn't limited: it's passed on as it is.
-impl<S: AsyncWrite + Unpin> AsyncWrite for FirstByte<S> {
+impl<S: AsyncWrite + Unpin> AsyncWrite for FirstByteTimeout<S> {
     fn poll_write(
         mut self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -157,14 +158,14 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for FirstByte<S> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::routing::get;
     use axum::Router;
+    use axum::routing::get;
     use axum_server::accept::DefaultAcceptor;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     /// A small site that closes silent connections after 0.3 seconds, with
     /// one page that takes longer than that to make.
-    async fn start() -> SocketAddr {
+    fn start() -> SocketAddr {
         let listener = crate::server::listen(([127, 0, 0, 1], 0).into()).unwrap();
         let address = listener.local_addr().unwrap();
         let slow = || async {
@@ -175,7 +176,7 @@ mod tests {
             .route("/", get(|| async { "hello" }))
             .route("/slow", get(slow));
         let idle = Duration::from_millis(300);
-        let server = with_limits(
+        let server = build_server_with_timeout(
             listener,
             DefaultAcceptor::new(),
             std::future::pending(),
@@ -198,7 +199,7 @@ mod tests {
 
     #[tokio::test]
     async fn silent_connections_are_closed_but_slow_pages_arrive() {
-        let address = start().await;
+        let address = start();
         // Nothing sent; a request that never ends; and a finished request,
         // after which the connection is kept for a next one that never comes.
         answer_until_closed(address, "").await;

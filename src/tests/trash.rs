@@ -1,7 +1,8 @@
 //! The trash, and changing many posts at once (Posts and Pages).
 
-use super::{TestSite, ADMIN_EMAIL};
 use axum::http::StatusCode;
+
+use super::{ADMIN_EMAIL, TestSite};
 
 async fn id_of(site: &TestSite, slug: &str) -> i64 {
     sqlx::query_scalar("SELECT id FROM posts WHERE slug = ?")
@@ -23,25 +24,31 @@ async fn a_trashed_post_leaves_the_site_and_can_come_back() {
 
     let trashed = site.post(&format!("/admin/posts/{id}/trash"), &[]).await;
     assert_eq!(trashed.status, StatusCode::OK);
-    assert!(trashed
-        .body
-        .contains("“Old opening hours” moved to the trash."));
+    assert!(
+        trashed
+            .body
+            .contains("“Old opening hours” moved to the trash.")
+    );
     assert!(trashed.body.contains("Undo"));
 
     // Gone from the site: its page, the home page, feeds and the sitemap.
     site.new_visitor();
     assert_eq!(site.get(&address).await.status, StatusCode::NOT_FOUND);
     assert!(!site.get("/").await.body.contains("Old opening hours"));
-    assert!(!site
-        .get("/rss.xml")
-        .await
-        .body
-        .contains("old-opening-hours"));
-    assert!(!site
-        .get("/sitemap.xml")
-        .await
-        .body
-        .contains("old-opening-hours"));
+    assert!(
+        !site
+            .get("/rss.xml")
+            .await
+            .body
+            .contains("old-opening-hours")
+    );
+    assert!(
+        !site
+            .get("/sitemap.xml")
+            .await
+            .body
+            .contains("old-opening-hours")
+    );
     site.sign_in(ADMIN_EMAIL, super::ADMIN_PASSWORD).await;
 
     // In the admin: only in the Trash, which now has a tab.
@@ -102,15 +109,17 @@ async fn emptying_the_trash_saves_a_backup_first() {
     assert_eq!(emptied.status, StatusCode::OK);
     assert_eq!(count(&site, "SELECT COUNT(*) FROM posts").await, 1);
     let backups = std::fs::read_dir(site.folder.join("data/backups")).unwrap();
-    assert!(backups.flatten().any(|f| f
-        .file_name()
-        .to_string_lossy()
-        .starts_with("before-empty-trash-")));
-    assert!(site
-        .get("/admin/posts?status=trash")
-        .await
-        .body
-        .contains("The trash is empty."));
+    assert!(backups.flatten().any(|f| {
+        f.file_name()
+            .to_string_lossy()
+            .starts_with("before-empty-trash-")
+    }));
+    assert!(
+        site.get("/admin/posts?status=trash")
+            .await
+            .body
+            .contains("The trash is empty.")
+    );
 }
 
 #[tokio::test]
@@ -124,7 +133,7 @@ async fn the_trash_empties_itself_after_30_days() {
     .execute(&site.pool)
     .await
     .unwrap();
-    crate::db::posts::delete_old_trash(&site.pool).await;
+    crate::db::posts::purge_old_trash(&site.pool).await;
     assert_eq!(
         count(&site, "SELECT COUNT(*) FROM posts WHERE slug = 'long-ago'").await,
         0

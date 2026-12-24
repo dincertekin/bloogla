@@ -1,8 +1,9 @@
 //! A page as the home page (Settings → Reading): the page at `/`, the posts
 //! at `/blog`.
 
-use super::TestSite;
 use axum::http::StatusCode;
+
+use super::TestSite;
 
 /// The id of the newest post or page.
 async fn newest_id(site: &TestSite) -> i64 {
@@ -128,9 +129,11 @@ async fn a_page_already_at_blog_must_move_first() {
         .await
         .unwrap();
     let refused = choose_home_page(&mut site, &page_id.to_string()).await;
-    assert!(refused
-        .body
-        .contains("You have a page at /blog. Change its address first"));
+    assert!(
+        refused
+            .body
+            .contains("You have a page at /blog. Change its address first")
+    );
     // And it still opens at its address.
     site.new_visitor();
     assert!(site.get("/blog").await.body.contains("We bake bread."));

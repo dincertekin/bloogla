@@ -1,9 +1,10 @@
-use crate::app::config::Config;
-use crate::services::themes::Themes;
-
-use sqlx::SqlitePool;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, RwLock};
+
+use sqlx::SqlitePool;
+
+use crate::app::config::Config;
+use crate::services::themes::Themes;
 
 /// Shared by every request handler (`State(state): State<AppState>`).
 ///

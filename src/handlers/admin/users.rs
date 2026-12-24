@@ -1,19 +1,19 @@
 //! People: who can sign in and with which role (admins only).
 //! Each person's own account is in `profile.rs`.
 
-use super::alert;
-use crate::app::models::{CurrentUser, Role};
-use crate::app::security::{hash_password, log_event, temporary_password};
-use crate::app::state::AppState;
-use crate::content::text::escape_html;
-use crate::db::{settings, users};
-
 use askama::Template;
 use axum::extract::{Extension, Path, State};
 use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Response};
 use axum_extra::extract::Form;
 use serde::Deserialize;
+
+use super::alert;
+use crate::app::models::{CurrentUser, Role};
+use crate::app::security::{generate_temporary_password, hash_password, log_event};
+use crate::app::state::AppState;
+use crate::content::text::escape_html;
+use crate::db::{settings, users};
 
 /// One person in the People list.
 pub struct UserRow {
@@ -57,7 +57,7 @@ pub struct RoleForm {
 }
 
 async fn user_rows(state: &AppState) -> Vec<UserRow> {
-    users::people(&state.pool)
+    users::list(&state.pool)
         .await
         .into_iter()
         .map(|person| UserRow {
@@ -107,7 +107,7 @@ pub async fn create(
         return alert(me.lang, "error", "Enter a valid email address.");
     }
 
-    let taken = users::id_by_email(&state.pool, email).await;
+    let taken = users::find_id_by_email(&state.pool, email).await;
     if taken.is_some() {
         return alert(
             me.lang,
@@ -116,7 +116,7 @@ pub async fn create(
         );
     }
 
-    let password = temporary_password();
+    let password = generate_temporary_password();
     let hash = match hash_password(&password) {
         Ok(hash) => hash,
         Err(e) => {
@@ -231,7 +231,7 @@ pub async fn reset_password(
             "Change your own password from your profile.",
         );
     }
-    let password = temporary_password();
+    let password = generate_temporary_password();
     let Ok(hash) = hash_password(&password) else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };

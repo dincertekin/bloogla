@@ -3,7 +3,7 @@
 //! single executable.
 
 use axum::extract::Path;
-use axum::http::{header, HeaderMap, StatusCode};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use rust_embed::RustEmbed;
 
@@ -12,7 +12,7 @@ use rust_embed::RustEmbed;
 #[folder = "admin/static/"]
 struct StaticAssets;
 
-/// GET /static/*path -> Embedded admin asset, with ETag revalidation.
+/// GET /static/*path -> Embedded admin asset, with `ETag` revalidation.
 pub async fn serve_static(Path(path): Path<String>, headers: HeaderMap) -> Response {
     let Some(file) = StaticAssets::get(&path) else {
         return StatusCode::NOT_FOUND.into_response();

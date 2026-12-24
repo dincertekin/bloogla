@@ -2,20 +2,20 @@
 //! copy on the server, and restoring a backup. Admins only. The work is done
 //! in `services/backup.rs` and `services/restore.rs`.
 
-use super::{alert, UploadProblem};
-use crate::app::models::CurrentUser;
-use crate::app::security::log_event;
-use crate::app::state::AppState;
-
-use crate::db::settings;
-use crate::services::restore;
 use askama::Template;
 use axum::body::Body;
 use axum::extract::{Extension, Multipart, State};
-use axum::http::{header, HeaderValue, StatusCode};
+use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum_extra::extract::Form;
 use serde::Deserialize;
+
+use super::{UploadError, alert};
+use crate::app::models::CurrentUser;
+use crate::app::security::log_event;
+use crate::app::state::AppState;
+use crate::db::settings;
+use crate::services::restore;
 
 /// Shown instead of the download when something went wrong.
 fn failed(me: &CurrentUser) -> Response {
@@ -36,7 +36,7 @@ pub async fn download(
         .config
         .folder
         .join(crate::services::images::UPLOAD_DIR);
-    let archive = match crate::services::backup::download_archive(&state.pool, &uploads).await {
+    let archive = match crate::services::backup::create_download(&state.pool, &uploads).await {
         Ok(path) => path,
         Err(e) => {
             tracing::error!("Backup download failed: {e}");
@@ -169,7 +169,7 @@ pub async fn save_storage(
             alert(
                 me.lang,
                 "error",
-                crate::services::storage::Problem::Address.message(),
+                crate::services::storage::StorageError::Address.message(),
             ),
         )
             .into_response();
@@ -290,7 +290,9 @@ pub async fn check_restore(
     let folder = &state.config.folder;
     let upload = folder.join("data").join("restore-upload.zip");
     let checked = match receive_backup(multipart, &upload).await {
-        Ok(()) => restore::check(folder, &upload).await,
+        Ok(()) => restore::check(folder, &upload)
+            .await
+            .map_err(restore::RestoreError::message),
         Err(message) => Err(message),
     };
     let _ = tokio::fs::remove_file(&upload).await;
@@ -324,10 +326,10 @@ async fn receive_backup(multipart: Multipart, path: &std::path::Path) -> Result<
     super::save_upload(multipart, "backup", path, restore::MAX_BACKUP_BYTES)
         .await
         .map_err(|problem| match problem {
-            UploadProblem::TooLarge => restore::TOO_LARGE,
-            UploadProblem::Interrupted => "The upload didn't finish. Please try again.",
-            UploadProblem::NoSpace => restore::NO_SPACE,
-            UploadProblem::Missing => restore::NOT_A_BACKUP,
+            UploadError::TooLarge => restore::RestoreError::TooLarge.message(),
+            UploadError::Interrupted => "The upload didn't finish. Please try again.",
+            UploadError::NoSpace => restore::RestoreError::NoSpace.message(),
+            UploadError::Missing => restore::RestoreError::NotABackup.message(),
         })
 }
 
@@ -359,7 +361,7 @@ pub async fn restore(
     if !restore::is_checked(folder) {
         return alert(me.lang, "error", "Check the backup again first.");
     }
-    let safety = match restore::get_ready(&state.pool, folder).await {
+    let safety = match restore::prepare(&state.pool, folder).await {
         Ok(path) => path,
         Err(e) => {
             tracing::error!("Restore stopped, the safety backup failed: {e}");
@@ -387,7 +389,7 @@ pub async fn restore(
             "The backup is ready. Close Bloogla and open it again to finish restoring.",
         );
     };
-    crate::services::updates::restart_soon(program);
+    crate::services::updates::schedule_restart(program);
     (
         [("HX-Trigger", "restarting")],
         alert(

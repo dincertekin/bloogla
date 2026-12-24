@@ -13,6 +13,7 @@ pub mod email;
 pub mod export;
 pub mod images;
 pub mod import;
+pub mod media_error;
 pub mod restore;
 pub mod storage;
 pub mod subscriber_list;

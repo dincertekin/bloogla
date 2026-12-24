@@ -89,8 +89,7 @@ impl Lang {
         header
             .split(',')
             .filter_map(|part| part.split(';').next())
-            .filter_map(|tag| Lang::parse(&tag.trim().split('-').next()?.to_lowercase()))
-            .next()
+            .find_map(|tag| Lang::parse(&tag.trim().split('-').next()?.to_lowercase()))
             .unwrap_or_default()
     }
 
@@ -322,7 +321,7 @@ mod tests {
                     continue;
                 };
                 if let Some(end) = rest.find('"') {
-                    keys.push(rest[..end].replace("\\\n", "").to_string());
+                    keys.push(rest[..end].replace("\\\n", "").clone());
                 }
             }
         }

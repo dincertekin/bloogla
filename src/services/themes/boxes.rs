@@ -36,7 +36,7 @@ pub fn read(dir: &Path) -> Vec<ThemeBox> {
 
 /// What a box takes, read from its template.
 pub fn describe(name: &str, template: &str) -> ThemeBox {
-    let code = without_comments(template);
+    let code = strip_template_comments(template);
     let mut settings: Vec<String> = Vec::new();
     for after in code.split("params.").skip(1) {
         let key: String = after
@@ -56,7 +56,7 @@ pub fn describe(name: &str, template: &str) -> ThemeBox {
 }
 
 /// The template without its `{# … #}` comments, which may mention anything.
-fn without_comments(template: &str) -> String {
+fn strip_template_comments(template: &str) -> String {
     let mut code = String::new();
     let mut rest = template;
     while let Some(start) = rest.find("{#") {
@@ -77,7 +77,7 @@ mod tests {
     fn a_box_is_described_by_its_template() {
         let note = describe(
             "note",
-            r#"{#- params.nothing in args -#}{% if params.title %}{{ params.title }}{% endif %}{% for a in args %}{{ a }}{% endfor %}{{ params.tip }}"#,
+            r"{#- params.nothing in args -#}{% if params.title %}{{ params.title }}{% endif %}{% for a in args %}{{ a }}{% endfor %}{{ params.tip }}",
         );
         assert!(note.has_text && note.has_lines);
         assert_eq!(note.settings, ["title", "tip"]);

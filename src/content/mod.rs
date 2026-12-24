@@ -44,7 +44,7 @@ pub async fn render(state: &AppState, markdown: &str) -> String {
 
 /// Make root-relative links absolute (`/uploads/a.jpg` → `https://site/uploads/a.jpg`),
 /// for HTML that is read elsewhere: feed readers and emails.
-pub fn absolute_links(html: &str, base_url: &str) -> String {
+pub fn make_links_absolute(html: &str, base_url: &str) -> String {
     html.replace("src=\"/", &format!("src=\"{base_url}/"))
         .replace("href=\"/", &format!("href=\"{base_url}/"))
 }
@@ -55,22 +55,22 @@ pub fn absolute_links(html: &str, base_url: &str) -> String {
 /// height so the page doesn't jump while it loads. Pictures from other
 /// sites, or that already have a `srcset`, stay as they are. For the post
 /// page only: feeds and exports want the plain addresses.
-pub async fn with_image_copies(pool: &sqlx::SqlitePool, html: &str) -> String {
+pub async fn add_image_srcset(pool: &sqlx::SqlitePool, html: &str) -> String {
     const PREFIX: &str = "src=\"/uploads/";
     // The files the post shows, looked up in one query.
     let mut names: Vec<&str> = Vec::new();
     for (start, _) in html.match_indices(PREFIX) {
         let rest = &html[start + PREFIX.len()..];
-        if let Some(end) = rest.find('"') {
-            if !names.contains(&&rest[..end]) {
-                names.push(&rest[..end]);
-            }
+        if let Some(end) = rest.find('"')
+            && !names.contains(&&rest[..end])
+        {
+            names.push(&rest[..end]);
         }
     }
     if names.is_empty() {
         return html.to_string();
     }
-    let copies = crate::db::media::copies_of(pool, &names).await;
+    let copies = crate::db::media::list_copies(pool, &names).await;
 
     let mut out = String::with_capacity(html.len());
     let mut rest = html;
@@ -104,10 +104,11 @@ pub async fn with_image_copies(pool: &sqlx::SqlitePool, html: &str) -> String {
                     " srcset=\"{}\" sizes=\"(max-width: 760px) 100vw, 740px\"",
                     sources.join(", ")
                 ));
-                if let (Some(width), Some(height)) = (width, height) {
-                    if !tag.contains("width=") && !tag.contains("height=") {
-                        out.push_str(&format!(" width=\"{width}\" height=\"{height}\""));
-                    }
+                if let (Some(width), Some(height)) = (width, height)
+                    && !tag.contains("width=")
+                    && !tag.contains("height=")
+                {
+                    out.push_str(&format!(" width=\"{width}\" height=\"{height}\""));
                 }
             }
             _ => out.push_str(tag),

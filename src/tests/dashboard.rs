@@ -1,8 +1,9 @@
 //! The Dashboard's boxes: each person's own order, and hiding the ones they
 //! don't need (Customize).
 
-use super::TestSite;
 use axum::http::StatusCode;
+
+use super::TestSite;
 
 /// The boxes on the Dashboard, top to bottom, with `-` for hidden ones.
 fn boxes(page: &str) -> Vec<String> {

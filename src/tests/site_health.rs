@@ -1,8 +1,9 @@
 //! The health of the site in the Dashboard's "To do": what to fix, and
 //! what's fine folded away under it.
 
-use super::TestSite;
 use axum::http::StatusCode;
+
+use super::TestSite;
 
 #[tokio::test]
 async fn site_health_says_what_to_fix() {

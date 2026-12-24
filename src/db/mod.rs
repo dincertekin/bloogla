@@ -15,17 +15,74 @@ pub mod subscribers;
 pub mod tags;
 pub mod users;
 
-use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
-use sqlx::SqlitePool;
-use std::path::Path;
+use std::fmt;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::time::Duration;
+
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
+use sqlx::{Connection, SqliteConnection, SqlitePool};
 
 /// The files in `migrations/`, built into the program.
 pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
 
+/// Why the database can't be used.
+#[derive(Debug)]
+pub enum ConnectError {
+    Database(sqlx::Error),
+    Migration(sqlx::migrate::MigrateError),
+    /// A newer Bloogla used it; `copy` was saved before that update.
+    NewerVersion {
+        copy: Option<PathBuf>,
+    },
+    DevelopmentVersion,
+}
+
+impl fmt::Display for ConnectError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Database(e) => write!(f, "{e}"),
+            Self::Migration(e) => write!(f, "{e}"),
+            Self::NewerVersion { copy } => {
+                f.write_str(
+                    "Your site was last used with a newer version of Bloogla, and this older one can't \
+                     read it. Nothing is lost: start the newer version again. To go back to this \
+                     version instead, follow \"Undoing an update\" in docs/running.md.",
+                )?;
+                match copy {
+                    Some(copy) => write!(
+                        f,
+                        " The copy saved before the update is {}.",
+                        copy.display()
+                    ),
+                    None => Ok(()),
+                }
+            }
+            Self::DevelopmentVersion => f.write_str(
+                "This database was made by a development version of Bloogla and can't be \
+                 upgraded. Move data/bloogla.db somewhere safe and start again to create a \
+                 fresh one.",
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ConnectError {}
+
+impl From<sqlx::Error> for ConnectError {
+    fn from(e: sqlx::Error) -> Self {
+        Self::Database(e)
+    }
+}
+
+impl From<sqlx::migrate::MigrateError> for ConnectError {
+    fn from(e: sqlx::migrate::MigrateError) -> Self {
+        Self::Migration(e)
+    }
+}
+
 /// Open the database (creating it if needed) and apply any new migrations.
-pub async fn connect(database_url: &str) -> Result<SqlitePool, Box<dyn std::error::Error>> {
+pub async fn connect(database_url: &str) -> Result<SqlitePool, ConnectError> {
     let options = SqliteConnectOptions::from_str(database_url)?
         // Readers don't block the writer, and the writer doesn't block readers.
         .journal_mode(SqliteJournalMode::Wal)
@@ -41,7 +98,7 @@ pub async fn connect(database_url: &str) -> Result<SqlitePool, Box<dyn std::erro
 
     let pool = SqlitePoolOptions::new()
         .max_connections(10)
-        .after_release(|connection, _| Box::pin(still_usable(connection)))
+        .after_release(|connection, _| Box::pin(async move { Ok(is_reusable(connection)) }))
         .connect_with(options)
         .await?;
 
@@ -62,9 +119,8 @@ pub async fn connect(database_url: &str) -> Result<SqlitePool, Box<dyn std::erro
 /// This runs after every query, so it only reads a counter. A rollback that
 /// hasn't finished yet also counts as "inside": then a working connection is
 /// replaced, which only happens after an error and costs one reconnect.
-async fn still_usable(connection: &mut sqlx::SqliteConnection) -> Result<bool, sqlx::Error> {
-    use sqlx::Connection;
-    Ok(!connection.is_in_transaction())
+fn is_reusable(connection: &mut SqliteConnection) -> bool {
+    !connection.is_in_transaction()
 }
 
 /// Check an existing database before new migrations change it, and save a
@@ -73,7 +129,7 @@ async fn prepare_for_migrations(
     pool: &SqlitePool,
     folder: &Path,
     migrator: &sqlx::migrate::Migrator,
-) -> Result<(), String> {
+) -> Result<(), ConnectError> {
     let applied: Vec<i64> = sqlx::query_scalar("SELECT version FROM _sqlx_migrations")
         .fetch_all(pool)
         .await
@@ -82,34 +138,21 @@ async fn prepare_for_migrations(
     let newest_known = known.iter().max().copied().unwrap_or(0);
 
     if applied.iter().any(|version| *version > newest_known) {
-        let copy = match crate::services::backup::newest_before_update(folder) {
-            Some(copy) => format!(" The copy saved before the update is {}.", copy.display()),
-            None => String::new(),
-        };
-        return Err(format!(
-            "Your site was last used with a newer version of Bloogla, and this older one can't \
-             read it. Nothing is lost: start the newer version again. To go back to this \
-             version instead, follow \"Undoing an update\" in docs/running.md.{copy}"
-        ));
+        return Err(ConnectError::NewerVersion {
+            copy: crate::services::backup::find_backup_before_update(folder),
+        });
     }
     if applied.iter().any(|version| !known.contains(version)) {
-        return Err(
-            "This database was made by a development version of Bloogla and can't be \
-                    upgraded. Move data/bloogla.db somewhere safe and start again to create a \
-                    fresh one."
-                .into(),
-        );
+        return Err(ConnectError::DevelopmentVersion);
     }
 
-    accept_windows_line_endings(pool, migrator)
-        .await
-        .map_err(|e| e.to_string())?;
+    accept_windows_line_endings(pool, migrator).await?;
 
     let is_update = !applied.is_empty() && known.iter().any(|v| !applied.contains(v));
     if is_update {
         // An update never stops a site: without a copy (a full disk) it goes
         // on, because migrations only add to the database.
-        if let Err(e) = crate::services::backup::save_before_update(pool, folder).await {
+        if let Err(e) = crate::services::backup::backup_before_update(pool, folder).await {
             tracing::error!("Could not save a copy of the database before the update: {e}");
         }
     }
@@ -150,7 +193,7 @@ async fn accept_windows_line_endings(
 /// Unwrap a database result, logging the error and falling back to the default value.
 ///
 /// Used where a failed query should show an empty list rather than an error page.
-pub fn or_log<T: Default>(result: Result<T, sqlx::Error>, context: &str) -> T {
+pub fn unwrap_or_log<T: Default>(result: Result<T, sqlx::Error>, context: &str) -> T {
     result.unwrap_or_else(|e| {
         tracing::error!("Database error ({context}): {e}");
         T::default()

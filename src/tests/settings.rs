@@ -1,7 +1,8 @@
 //! Saving settings and your profile without reloading the page by hand.
 
-use super::{TestSite, ADMIN_EMAIL};
 use axum::http::StatusCode;
+
+use super::{ADMIN_EMAIL, TestSite};
 
 #[tokio::test]
 async fn a_new_site_language_reloads_the_admin_in_that_language() {
@@ -19,11 +20,12 @@ async fn a_new_site_language_reloads_the_admin_in_that_language() {
         saved.body.contains("Kaydedildi."),
         "message in the new language"
     );
-    assert!(site
-        .get("/admin/settings")
-        .await
-        .body
-        .contains("<html lang=\"tr\">"));
+    assert!(
+        site.get("/admin/settings")
+            .await
+            .body
+            .contains("<html lang=\"tr\">")
+    );
 
     // Saving without changing the language just says so, no reload.
     let again = site
@@ -84,36 +86,38 @@ async fn sites_that_turned_backups_off_in_1_0_keep_them_off() {
     let checkbox = r#"name="auto_backup" value="1" checked"#;
 
     // `BLOOGLA_AUTO_BACKUP=false` from Bloogla 1.0 becomes the unticked box.
-    crate::services::backup::keep_old_off_switch(&site.pool, Some("false".into())).await;
+    crate::services::backup::migrate_auto_backup_variable(&site.pool, Some("false".into())).await;
     assert!(!site.get("/admin/settings").await.body.contains(checkbox));
 
     // Once it's ticked in the admin, the old variable no longer matters.
     site.post("/admin/settings/backup", &[("auto_backup", "1")])
         .await;
-    crate::services::backup::keep_old_off_switch(&site.pool, Some("false".into())).await;
+    crate::services::backup::migrate_auto_backup_variable(&site.pool, Some("false".into())).await;
     assert!(site.get("/admin/settings").await.body.contains(checkbox));
 }
 
 #[tokio::test]
 async fn backups_stay_on_without_the_old_variable() {
     let mut site = TestSite::with_owner().await;
-    crate::services::backup::keep_old_off_switch(&site.pool, None).await;
-    crate::services::backup::keep_old_off_switch(&site.pool, Some("true".into())).await;
+    crate::services::backup::migrate_auto_backup_variable(&site.pool, None).await;
+    crate::services::backup::migrate_auto_backup_variable(&site.pool, Some("true".into())).await;
     let page = site.get("/admin/settings").await;
-    assert!(page
-        .body
-        .contains(r#"name="auto_backup" value="1" checked"#));
+    assert!(
+        page.body
+            .contains(r#"name="auto_backup" value="1" checked"#)
+    );
 }
 
 #[tokio::test]
 async fn each_person_chooses_light_or_dark_for_the_admin() {
     let mut site = TestSite::with_owner().await;
     // Like the device at first: no choice on <html>.
-    assert!(site
-        .get("/admin")
-        .await
-        .body
-        .contains(r#"<html lang="en">"#));
+    assert!(
+        site.get("/admin")
+            .await
+            .body
+            .contains(r#"<html lang="en">"#)
+    );
 
     for (scheme, expected) in [
         ("dark", r#" data-scheme="dark""#),
@@ -134,11 +138,12 @@ async fn each_person_chooses_light_or_dark_for_the_admin() {
     // Back to the device; something else is refused.
     site.post("/admin/profile/color-scheme", &[("scheme", "device")])
         .await;
-    assert!(site
-        .get("/admin")
-        .await
-        .body
-        .contains(r#"<html lang="en">"#));
+    assert!(
+        site.get("/admin")
+            .await
+            .body
+            .contains(r#"<html lang="en">"#)
+    );
     let refused = site
         .post("/admin/profile/color-scheme", &[("scheme", "purple")])
         .await;
@@ -187,7 +192,7 @@ async fn verification_tags_go_on_every_page_and_scripts_dont() {
             ],
         )
         .await;
-    assert_eq!(refused.status, axum::http::StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(
         refused.body.contains("To use it, turn on"),
         "points to the switch: {}",
@@ -222,11 +227,12 @@ async fn analytics_code_runs_once_the_owner_allows_it_but_not_on_private_pages()
     };
     let saved = site.post("/admin/settings/general", &save("1")).await;
     assert!(saved.body.contains("Saved."), "{}", saved.body);
-    assert!(site
-        .get("/admin/settings")
-        .await
-        .body
-        .contains(r#"name="allow_outside_code" value="1" checked"#));
+    assert!(
+        site.get("/admin/settings")
+            .await
+            .body
+            .contains(r#"name="allow_outside_code" value="1" checked"#)
+    );
 
     let address = site.publish("Hello", "published").await;
     site.publish("Spring menu", "draft").await;
@@ -417,12 +423,13 @@ async fn backup_storage_is_saved_with_its_secret_locked() {
     assert!(settings.storage_on);
     assert_eq!(settings.storage_secret_key, "very-secret");
     // The address doesn't exist, so the check failed, and the Dashboard says so.
-    assert!(!settings.storage_last_problem.is_empty());
-    assert!(site
-        .get("/admin")
-        .await
-        .body
-        .contains("The last copy to your storage failed."));
+    assert_ne!(settings.storage_last_problem, "");
+    assert!(
+        site.get("/admin")
+            .await
+            .body
+            .contains("The last copy to your storage failed.")
+    );
 
     let page = site.get("/admin/settings").await.body;
     assert!(page.contains("Copy backups to storage"));

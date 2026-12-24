@@ -2,19 +2,19 @@
 //! list of people who subscribed. Admins only. The form under posts is in
 //! `handlers/site/subscribe.rs`, sending in `services/subscriptions.rs`.
 
-use super::{alert, UploadProblem};
+use axum::extract::{Extension, Multipart, Path, State};
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum_extra::extract::Form;
+use serde::Deserialize;
+
+use super::{UploadError, alert};
 use crate::app::models::CurrentUser;
 use crate::app::security::log_event;
 use crate::app::state::AppState;
 use crate::content::text::display_date;
 use crate::db::{settings, subscribers};
 use crate::services::subscriber_list;
-
-use axum::extract::{Extension, Multipart, Path, State};
-use axum::http::{header, StatusCode};
-use axum::response::{IntoResponse, Response};
-use axum_extra::extract::Form;
-use serde::Deserialize;
 
 /// People shown in the list; the rest are in the download.
 const SHOWN: usize = 500;
@@ -39,7 +39,7 @@ pub struct SubscriberRow {
 
 impl SubscribersCard {
     pub async fn load(state: &AppState, site: &settings::Settings, me: &CurrentUser) -> Self {
-        let everyone = subscribers::confirmed(&state.pool).await;
+        let everyone = subscribers::list_confirmed(&state.pool).await;
         let total = everyone.len() as i64;
         let rows = everyone
             .into_iter()
@@ -109,7 +109,7 @@ pub async fn export(
     State(state): State<AppState>,
     Extension(me): Extension<CurrentUser>,
 ) -> Response {
-    let everyone = subscribers::confirmed(&state.pool).await;
+    let everyone = subscribers::list_confirmed(&state.pool).await;
     let rows = everyone
         .iter()
         .map(|person| (person.email.as_str(), person.confirmed_at.as_str()));
@@ -147,20 +147,22 @@ pub async fn import(
     let _ = tokio::fs::remove_file(&file).await;
     match received {
         Ok(()) => {}
-        Err(UploadProblem::TooLarge) => {
-            return refuse("The file is too large (the limit is 10 MB).")
+        Err(UploadError::TooLarge) => {
+            return refuse("The file is too large (the limit is 10 MB).");
         }
-        Err(UploadProblem::NoSpace) => {
-            return refuse("There isn't enough free disk space on the server to read this file.")
+        Err(UploadError::NoSpace) => {
+            return refuse("There isn't enough free disk space on the server to read this file.");
         }
-        Err(UploadProblem::Interrupted | UploadProblem::Missing) => {
-            return refuse("The upload didn't finish. Please try again.")
+        Err(UploadError::Interrupted | UploadError::Missing) => {
+            return refuse("The upload didn't finish. Please try again.");
         }
     }
 
     let emails = subscriber_list::read(&String::from_utf8_lossy(&contents));
     if emails.is_empty() {
-        return refuse("No email addresses were found in this file. Choose a .csv file, or a text file with one address on each line.");
+        return refuse(
+            "No email addresses were found in this file. Choose a .csv file, or a text file with one address on each line.",
+        );
     }
     match subscribers::import(&state.pool, &emails).await {
         Ok(added) => {

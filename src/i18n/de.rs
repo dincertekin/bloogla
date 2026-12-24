@@ -1,7 +1,9 @@
 //! Deutsch (German).
 
-use super::{singular_if_one, Language};
+use super::{Language, singular_if_one};
 
+// One translation per line, however long, so languages are easy to compare.
+#[rustfmt::skip]
 pub const LANGUAGE: Language = Language {
     code: "de",
     name: "Deutsch",

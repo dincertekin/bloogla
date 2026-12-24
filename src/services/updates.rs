@@ -13,13 +13,14 @@
 //!
 //! GitHub only learns the server's address and Bloogla's version (User-Agent).
 
-use crate::app::state::AppState;
-use crate::db::settings;
-
+use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
 use std::time::Duration;
+
+use crate::app::state::AppState;
+use crate::db::settings;
 
 /// Where Bloogla's releases are published.
 pub const REPOSITORY: &str = "dincertekin/bloogla";
@@ -72,7 +73,49 @@ pub fn available(newer: &NewerRelease) -> Option<Release> {
 
 // ---- Checking ----
 
-/// A check succeeded since Bloogla started (what it found is in AppState).
+/// Why checking for or installing an update failed.
+#[derive(Debug)]
+pub enum UpdateError {
+    /// GitHub couldn't be reached.
+    GitHub(ureq::Error),
+    /// GitHub's answer isn't what Bloogla expects.
+    Answer(serde_json::Error),
+    ReleaseName(String),
+    /// An update is being installed already.
+    Busy,
+    NoProgram,
+    DownloadAddress,
+    Download(ureq::Error),
+    NotSigned,
+    Save(std::io::Error),
+    DoesNotRun,
+    /// Swapping the old program for the new one.
+    Replace(std::io::Error),
+    Crashed(tokio::task::JoinError),
+}
+
+impl fmt::Display for UpdateError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::GitHub(e) => write!(f, "{e}"),
+            Self::Answer(e) => write!(f, "{e}"),
+            Self::ReleaseName(tag) => write!(f, "unexpected release name: {tag:?}"),
+            Self::Busy => f.write_str("An update is already being installed."),
+            Self::NoProgram => f.write_str("This release has no signed program for this server."),
+            Self::DownloadAddress => f.write_str("Unexpected download address."),
+            Self::Download(e) => write!(f, "Download failed: {e}"),
+            Self::NotSigned => f.write_str("The download isn't signed with Bloogla's release key."),
+            Self::Save(e) => write!(f, "Could not save the download: {e}"),
+            Self::DoesNotRun => f.write_str("The downloaded program doesn't run on this server."),
+            Self::Replace(e) => write!(f, "{e}"),
+            Self::Crashed(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl std::error::Error for UpdateError {}
+
+/// A check succeeded since Bloogla started (what it found is in `AppState`).
 static CHECKED: AtomicBool = AtomicBool::new(false);
 
 pub fn checked_since_start() -> bool {
@@ -80,14 +123,14 @@ pub fn checked_since_start() -> bool {
 }
 
 /// Ask GitHub now, and remember the answer for the Dashboard and Settings.
-pub async fn check(state: &AppState) -> Result<Option<Release>, String> {
+pub async fn check(state: &AppState) -> Result<Option<Release>, UpdateError> {
     let latest = tokio::task::spawn_blocking(fetch_latest)
         .await
-        .map_err(|e| e.to_string())??;
+        .map_err(UpdateError::Crashed)??;
     CHECKED.store(true, Ordering::Release);
     let update = latest.filter(|release| is_newer(&release.version, CURRENT_VERSION));
     if let Ok(mut slot) = state.newer_release.write() {
-        *slot = update.clone();
+        slot.clone_from(&update);
     }
     let now = chrono::Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
     if let Err(e) = settings::save(&state.pool, &[("update_last_checked", now)]).await {
@@ -106,20 +149,21 @@ pub fn spawn_daily_check(state: AppState) {
         loop {
             interval.tick().await;
             let site = settings::load(&state.pool).await;
-            if !site.update_check_daily || !check_is_due(&site.update_last_checked) {
+            if !site.update_check_daily || !is_check_due(&site.update_last_checked) {
                 continue;
             }
             match check(&state).await {
                 Ok(Some(release)) => {
                     crate::app::console::activity_tv(
-                        crate::app::console::Kind::Note,
+                        crate::app::console::ActivityKind::Note,
                         "Bloogla {version} is available. Install it in Settings → Advanced.",
                         &release.version,
                     );
-                    if site.update_install_auto && install_method() == InstallMethod::Itself {
-                        if let Err(e) = install(&release).await {
-                            tracing::error!("Could not install Bloogla {}: {e}", release.version);
-                        }
+                    if site.update_install_auto
+                        && install_method() == InstallMethod::Automatic
+                        && let Err(e) = install(&release).await
+                    {
+                        tracing::error!("Could not install Bloogla {}: {e}", release.version);
                     }
                 }
                 Ok(None) => {}
@@ -130,7 +174,7 @@ pub fn spawn_daily_check(state: AppState) {
 }
 
 /// Whether a day has passed since `last_checked` (empty: never checked).
-fn check_is_due(last_checked: &str) -> bool {
+fn is_check_due(last_checked: &str) -> bool {
     match chrono::NaiveDateTime::parse_from_str(last_checked, "%Y-%m-%d %H:%M:%S") {
         Ok(last) => chrono::Utc::now().naive_utc() - last >= chrono::Duration::hours(24),
         Err(_) => true,
@@ -138,7 +182,7 @@ fn check_is_due(last_checked: &str) -> bool {
 }
 
 /// The latest release on GitHub, or `None` if there isn't one yet.
-fn fetch_latest() -> Result<Option<Release>, String> {
+fn fetch_latest() -> Result<Option<Release>, UpdateError> {
     let address = format!("https://api.github.com/repos/{REPOSITORY}/releases/latest");
     let mut response = match agent()
         .get(&address)
@@ -148,12 +192,12 @@ fn fetch_latest() -> Result<Option<Release>, String> {
         Ok(response) => response,
         // No release published yet.
         Err(ureq::Error::StatusCode(404)) => return Ok(None),
-        Err(e) => return Err(e.to_string()),
+        Err(e) => return Err(UpdateError::GitHub(e)),
     };
     let body = response
         .body_mut()
         .read_to_string()
-        .map_err(|e| e.to_string())?;
+        .map_err(UpdateError::GitHub)?;
     parse_release(&body).map(Some)
 }
 
@@ -167,12 +211,12 @@ fn agent() -> ureq::Agent {
 }
 
 /// Read the parts we need from GitHub's answer.
-fn parse_release(body: &str) -> Result<Release, String> {
-    let json: serde_json::Value = serde_json::from_str(body).map_err(|e| e.to_string())?;
+fn parse_release(body: &str) -> Result<Release, UpdateError> {
+    let json: serde_json::Value = serde_json::from_str(body).map_err(UpdateError::Answer)?;
     let tag = json["tag_name"].as_str().unwrap_or_default();
     let version = tag.trim_start_matches('v').to_string();
     if parse_version(&version).is_none() {
-        return Err(format!("unexpected release name: {tag:?}"));
+        return Err(UpdateError::ReleaseName(tag.to_string()));
     }
     // Only ever link to, and download from, this repository on GitHub.
     let ours = |url: &str| url.starts_with(&format!("https://github.com/{REPOSITORY}/"));
@@ -221,26 +265,26 @@ fn is_newer(candidate: &str, current: &str) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum InstallMethod {
     /// It can download the new version and restart itself.
-    Itself,
+    Automatic,
     /// It runs in Docker: pull the new image instead.
     Docker,
     /// Replace the program by hand (another kind of server, or Bloogla
     /// isn't allowed to change its own file).
-    ByHand,
+    Manual,
 }
 
 pub fn install_method() -> InstallMethod {
     if Path::new("/.dockerenv").exists() || Path::new("/run/.containerenv").exists() {
         return InstallMethod::Docker;
     }
-    if ASSET.is_none() || !may_replace_program() {
-        return InstallMethod::ByHand;
+    if ASSET.is_none() || !can_replace_program() {
+        return InstallMethod::Manual;
     }
-    InstallMethod::Itself
+    InstallMethod::Automatic
 }
 
 /// Whether Bloogla may write next to its own program file.
-fn may_replace_program() -> bool {
+fn can_replace_program() -> bool {
     let Some(folder) = std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(Path::to_path_buf))
@@ -258,24 +302,23 @@ static INSTALLING: AtomicBool = AtomicBool::new(false);
 
 /// Download the release, check its signature, put it in place of the
 /// running program and restart. Nothing changes if any step fails.
-pub async fn install(release: &Release) -> Result<(), String> {
+pub async fn install(release: &Release) -> Result<(), UpdateError> {
     if INSTALLING.swap(true, Ordering::AcqRel) {
-        return Err("An update is already being installed.".to_string());
+        return Err(UpdateError::Busy);
     }
     let version = release.version.clone();
     let release = release.clone();
     let result = tokio::task::spawn_blocking(move || replace_program(&release))
         .await
-        .map_err(|e| e.to_string())
-        .and_then(|result| result);
+        .unwrap_or_else(|e| Err(UpdateError::Crashed(e)));
     match result {
         Ok(program) => {
             crate::app::console::activity_tv(
-                crate::app::console::Kind::Done,
+                crate::app::console::ActivityKind::Done,
                 "Bloogla {version} is installed. Restarting…",
                 &version,
             );
-            restart_soon(program);
+            schedule_restart(program);
             Ok(())
         }
         Err(e) => {
@@ -287,9 +330,9 @@ pub async fn install(release: &Release) -> Result<(), String> {
 
 /// Steps of [`install`] that wait for the network and disk. Returns the
 /// program's path, to start it again.
-fn replace_program(release: &Release) -> Result<PathBuf, String> {
+fn replace_program(release: &Release) -> Result<PathBuf, UpdateError> {
     let (Some((program_url, signature_url)), Some(asset)) = (&release.download, ASSET) else {
-        return Err("This release has no signed program for this server.".to_string());
+        return Err(UpdateError::NoProgram);
     };
     let program = download(program_url, MAX_DOWNLOAD)?;
     let signature = download(signature_url, 1024)?;
@@ -297,14 +340,14 @@ fn replace_program(release: &Release) -> Result<PathBuf, String> {
 
     // Write the new program next to the old one and make sure it starts and
     // is the version we expect, while the site is still running.
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe = std::env::current_exe().map_err(UpdateError::Replace)?;
     let new = exe.with_extension("new");
-    std::fs::write(&new, &program).map_err(|e| format!("Could not save the download: {e}"))?;
+    std::fs::write(&new, &program).map_err(UpdateError::Save)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o755))
-            .map_err(|e| e.to_string())?;
+            .map_err(UpdateError::Replace)?;
     }
     let answer = std::process::Command::new(&new)
         .arg("--version")
@@ -313,16 +356,16 @@ fn replace_program(release: &Release) -> Result<PathBuf, String> {
         .unwrap_or_default();
     if answer != format!("bloogla {}", release.version) {
         let _ = std::fs::remove_file(&new);
-        return Err("The downloaded program doesn't run on this server.".to_string());
+        return Err(UpdateError::DoesNotRun);
     }
 
     // Swap them. The old one stays as `bloogla.old`, to go back by hand if
     // needed; if the swap fails halfway, the old one is put back.
     let old = exe.with_extension("old");
-    std::fs::rename(&exe, &old).map_err(|e| e.to_string())?;
+    std::fs::rename(&exe, &old).map_err(UpdateError::Replace)?;
     if let Err(e) = std::fs::rename(&new, &exe) {
         let _ = std::fs::rename(&old, &exe);
-        return Err(e.to_string());
+        return Err(UpdateError::Replace(e));
     }
     Ok(exe)
 }
@@ -343,28 +386,28 @@ fn verify_signature(
     asset: &str,
     program: &[u8],
     signature: &[u8],
-) -> Result<(), String> {
+) -> Result<(), UpdateError> {
     ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, SIGNING_KEY)
         .verify(&signed_message(version, asset, program), signature)
-        .map_err(|_| "The download isn't signed with Bloogla's release key.".to_string())
+        .map_err(|_| UpdateError::NotSigned)
 }
 
 /// The body of a download from this repository's releases.
-fn download(url: &str, limit: u64) -> Result<Vec<u8>, String> {
+fn download(url: &str, limit: u64) -> Result<Vec<u8>, UpdateError> {
     if !url.starts_with(&format!(
         "https://github.com/{REPOSITORY}/releases/download/"
     )) {
-        return Err("Unexpected download address.".to_string());
+        return Err(UpdateError::DownloadAddress);
     }
     agent()
         .get(url)
         .call()
-        .map_err(|e| format!("Download failed: {e}"))?
+        .map_err(UpdateError::Download)?
         .body_mut()
         .with_config()
         .limit(limit)
         .read_to_vec()
-        .map_err(|e| format!("Download failed: {e}"))
+        .map_err(UpdateError::Download)
 }
 
 // ---- Restarting ----
@@ -380,7 +423,7 @@ fn restart_signal() -> &'static tokio::sync::Notify {
 
 /// Stop the server in a moment (after answering the admin who clicked
 /// Install or Restore), then start `program` in its place.
-pub fn restart_soon(program: PathBuf) {
+pub fn schedule_restart(program: PathBuf) {
     let _ = RESTART_WITH.set(program);
     tokio::spawn(async {
         tokio::time::sleep(Duration::from_secs(1)).await;
@@ -389,14 +432,14 @@ pub fn restart_soon(program: PathBuf) {
 }
 
 /// Resolves when an update or a restore asks the server to stop and restart.
-pub async fn restart_requested() {
+pub async fn wait_for_restart_request() {
     restart_signal().notified().await;
 }
 
 /// After the server has stopped: if an update or a restore asked for it,
 /// replace this process with the program (same arguments, same process id, so Docker,
 /// systemd or a terminal keep running it). Returns if there's nothing to do.
-pub fn restart_if_requested() -> Result<(), String> {
+pub fn restart_if_requested() -> std::io::Result<()> {
     let Some(program) = RESTART_WITH.get() else {
         return Ok(());
     };
@@ -406,14 +449,17 @@ pub fn restart_if_requested() -> Result<(), String> {
         let error = std::process::Command::new(program)
             .args(std::env::args_os().skip(1))
             .exec();
-        Err(format!("Could not start the new version: {error}"))
+        Err(std::io::Error::new(
+            error.kind(),
+            format!("Could not start the new version: {error}"),
+        ))
     }
     #[cfg(not(unix))]
     {
-        Err(format!(
+        Err(std::io::Error::other(format!(
             "Updated; start {} again to use the new version.",
             program.display()
-        ))
+        )))
     }
 }
 
@@ -458,10 +504,10 @@ mod tests {
 
     #[test]
     fn a_daily_check_waits_a_day() {
-        assert!(check_is_due(""));
-        assert!(check_is_due("2020-01-01 00:00:00"));
+        assert!(is_check_due(""));
+        assert!(is_check_due("2020-01-01 00:00:00"));
         let now = chrono::Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
-        assert!(!check_is_due(&now));
+        assert!(!is_check_due(&now));
     }
 
     #[test]

@@ -2,19 +2,20 @@
 //!
 //! The order they run in is set in `routes.rs`.
 
+use std::sync::atomic::Ordering;
+
+use axum::body::Body;
+use axum::extract::{Request, State};
+use axum::http::{HeaderValue, Method, StatusCode, header};
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Redirect, Response};
+use tower_sessions::Session;
+
 use crate::app::models::{CurrentUser, SESSION_USER_ID, SESSION_VERSION};
 use crate::app::state::AppState;
 use crate::handlers::admin::forbidden;
 
-use axum::body::Body;
-use axum::extract::{Request, State};
-use axum::http::{header, HeaderValue, Method, StatusCode};
-use axum::middleware::Next;
-use axum::response::{IntoResponse, Redirect, Response};
-use std::sync::atomic::Ordering;
-use tower_sessions::Session;
-
-/// Largest page the ETag middleware will buffer.
+/// Largest page the `ETag` middleware will buffer.
 const MAX_ETAG_BODY: usize = 16 * 1024 * 1024;
 
 /// One log line per page request: method, path, status and time taken.
@@ -176,10 +177,11 @@ pub async fn prefer_webp(mut req: Request, next: Next) -> Response {
         )
         .await
         .unwrap_or(false);
-    if accepts_webp && copy_exists {
-        if let Ok(uri) = format!("/{copy}").parse() {
-            *req.uri_mut() = uri;
-        }
+    if accepts_webp
+        && copy_exists
+        && let Ok(uri) = format!("/{copy}").parse()
+    {
+        *req.uri_mut() = uri;
     }
     let mut response = next.run(req).await;
     // Caches keep the WebP and the original apart.
@@ -237,7 +239,7 @@ pub async fn redirects(State(state): State<AppState>, req: Request, next: Next) 
     let Some(old) = crate::handlers::admin::redirects::old_address(&path) else {
         return response;
     };
-    let Some(target) = crate::db::redirects::target(&state.pool, &old).await else {
+    let Some(target) = crate::db::redirects::find_target(&state.pool, &old).await else {
         return response;
     };
     // Saved addresses are always valid here; if one somehow isn't, the

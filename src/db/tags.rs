@@ -1,17 +1,18 @@
 //! Tags: listing them and linking them to posts.
 
-use crate::app::models::Tag;
+use std::collections::HashMap;
 
 use sqlx::{SqliteConnection, SqlitePool};
-use std::collections::HashMap;
+
+use crate::app::models::Tag;
 
 /// URL slug for a tag name.
 pub fn slugify(name: &str) -> String {
     crate::content::text::slugify_or(name, "tag")
 }
 
-/// Every tag, by name (for the post editor; the site shows [`listed`]).
-pub async fn all(pool: &SqlitePool) -> Vec<Tag> {
+/// Every tag, by name (for the post editor; the site shows [`list_public`]).
+pub async fn list(pool: &SqlitePool) -> Vec<Tag> {
     sqlx::query_as::<_, Tag>("SELECT id, name, slug FROM tags ORDER BY name ASC")
         .fetch_all(pool)
         .await
@@ -25,16 +26,16 @@ pub async fn all(pool: &SqlitePool) -> Vec<Tag> {
 /// Built on every public page, so the public posts' tags are read once
 /// (`IN`) rather than checked tag by tag: on a site with many tags, checking
 /// each one is a hundred times slower.
-pub async fn listed(pool: &SqlitePool) -> Vec<Tag> {
-    sqlx::query_as::<_, Tag>(&listed_query())
+pub async fn list_public(pool: &SqlitePool) -> Vec<Tag> {
+    sqlx::query_as::<_, Tag>(&list_public_query())
         .fetch_all(pool)
         .await
         .unwrap_or_default()
 }
 
-/// The query behind [`listed`]. The public posts come from the small
+/// The query behind [`list_public`]. The public posts come from the small
 /// `idx_posts_listed` index, not from the posts with their text.
-pub(crate) fn listed_query() -> String {
+pub(crate) fn list_public_query() -> String {
     let filter = crate::db::posts::LISTED_POST_FILTER;
     format!(
         "SELECT id, name, slug FROM tags
@@ -47,9 +48,9 @@ pub(crate) fn listed_query() -> String {
 
 /// A tag with at least one public post, for its page on the site. For one
 /// tag, checking its own posts (`EXISTS`) is quicker than reading them all.
-pub async fn find_listed_by_slug(pool: &SqlitePool, slug: &str) -> Option<Tag> {
+pub async fn find_public_by_slug(pool: &SqlitePool, slug: &str) -> Option<Tag> {
     let filter = crate::db::posts::LISTED_POST_FILTER;
-    crate::db::or_log(
+    crate::db::unwrap_or_log(
         sqlx::query_as::<_, Tag>(&format!(
             "SELECT id, name, slug FROM tags
              WHERE slug = ? AND EXISTS (SELECT 1 FROM post_tags pt
@@ -64,7 +65,7 @@ pub async fn find_listed_by_slug(pool: &SqlitePool, slug: &str) -> Option<Tag> {
 }
 
 /// Tags of several posts, keyed by post id.
-pub async fn for_posts(pool: &SqlitePool, post_ids: &[i64]) -> HashMap<i64, Vec<Tag>> {
+pub async fn list_for_posts(pool: &SqlitePool, post_ids: &[i64]) -> HashMap<i64, Vec<Tag>> {
     if post_ids.is_empty() {
         return HashMap::new();
     }
@@ -89,8 +90,8 @@ pub async fn for_posts(pool: &SqlitePool, post_ids: &[i64]) -> HashMap<i64, Vec<
 }
 
 /// Every tag with how many posts use it, by name (Admin → Tags).
-pub async fn with_post_counts(pool: &SqlitePool) -> Vec<(Tag, i64)> {
-    let rows: Vec<(i64, String, String, i64)> = crate::db::or_log(
+pub async fn list_with_post_counts(pool: &SqlitePool) -> Vec<(Tag, i64)> {
+    let rows: Vec<(i64, String, String, i64)> = crate::db::unwrap_or_log(
         sqlx::query_as(
             "SELECT t.id, t.name, t.slug, COUNT(pt.post_id)
              FROM tags t LEFT JOIN post_tags pt ON pt.tag_id = t.id
@@ -133,7 +134,7 @@ const MAX_NEW_TAGS: usize = 20;
 /// entry may hold several names separated by commas). Tags that don't exist
 /// yet are created; a name that matches an existing tag ("rust" and "Rust")
 /// reuses it.
-pub async fn with_new(
+pub async fn create_missing(
     connection: &mut SqliteConnection,
     tag_ids: &[i64],
     new_names: &[String],

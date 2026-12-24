@@ -7,20 +7,49 @@
 //! connects, also after a redirect), with limits on time, size and redirects,
 //! and only real images are kept (Media checks every file's content).
 
+use std::fmt;
 use std::io::ErrorKind;
 use std::net::IpAddr;
 use std::time::Duration;
+
 use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
 
-/// Why an image wasn't copied (English; the report translates it).
-pub const NOT_FOUND: &str = "the old site said it doesn't exist";
-pub const TOO_SLOW: &str = "took too long";
-pub const TOO_LARGE: &str = "too large";
-pub const PRIVATE: &str = "it's on a private network, so it wasn't copied";
-pub const UNREACHABLE: &str = "the old site couldn't be reached";
-pub const REFUSED: &str = "the old site didn't send it";
-pub const OTHER_SITE: &str = "it's on another site, so it wasn't copied";
-pub const NOT_IMAGE: &str = "it isn't a JPEG, PNG, GIF or WebP image";
+/// Why an image wasn't copied.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DownloadError {
+    NotFound,
+    TooSlow,
+    TooLarge,
+    Private,
+    Unreachable,
+    Refused,
+    OtherSite,
+    NotAnImage,
+}
+
+impl DownloadError {
+    /// The sentence people see (English; translate it before showing it).
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::NotFound => "the old site said it doesn't exist",
+            Self::TooSlow => "took too long",
+            Self::TooLarge => "too large",
+            Self::Private => "it's on a private network, so it wasn't copied",
+            Self::Unreachable => "the old site couldn't be reached",
+            Self::Refused => "the old site didn't send it",
+            Self::OtherSite => "it's on another site, so it wasn't copied",
+            Self::NotAnImage => "it isn't a JPEG, PNG, GIF or WebP image",
+        }
+    }
+}
+
+impl fmt::Display for DownloadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.message())
+    }
+}
+
+impl std::error::Error for DownloadError {}
 
 /// File types copied; Media checks the content again.
 const IMAGE_ENDINGS: &[&str] = &[".jpg", ".jpeg", ".png", ".gif", ".webp"];
@@ -53,7 +82,7 @@ fn is_image(url: &str) -> bool {
 }
 
 /// The site an address is on, without `www.`: `ayseskitchen.com`.
-pub fn site_of(url: &str) -> Option<String> {
+pub fn host_of(url: &str) -> Option<String> {
     let after_scheme = url.split_once("://")?.1;
     let host = after_scheme.split(['/', '?', '#']).next()?;
     let host = host.rsplit_once('@').map_or(host, |(_, h)| h);
@@ -86,8 +115,8 @@ pub fn full_size(url: &str) -> String {
 /// Give `html` with every address in `replace` changed to its new one, and
 /// without `srcset`/`sizes`, which list WordPress's own smaller copies (Bloogla
 /// makes its own).
-pub fn point_to_copies(html: &str, replace: &[(String, String)]) -> String {
-    let mut out = without_attribute(&without_attribute(html, "srcset"), "sizes");
+pub fn replace_image_urls(html: &str, replace: &[(String, String)]) -> String {
+    let mut out = remove_attribute(&remove_attribute(html, "srcset"), "sizes");
     // Longest first, so `cake-300x200.jpg` isn't half-replaced by `cake.jpg`.
     let mut replace = replace.to_vec();
     replace.sort_by_key(|(old, _)| std::cmp::Reverse(old.len()));
@@ -98,7 +127,7 @@ pub fn point_to_copies(html: &str, replace: &[(String, String)]) -> String {
 }
 
 /// `html` without any ` name="..."` attribute.
-fn without_attribute(html: &str, name: &str) -> String {
+fn remove_attribute(html: &str, name: &str) -> String {
     let mut out = String::with_capacity(html.len());
     let mut rest = html;
     let needle = format!(" {name}=\"");
@@ -115,7 +144,7 @@ fn without_attribute(html: &str, name: &str) -> String {
 }
 
 /// Download one image. Blocking: run it with `spawn_blocking`.
-pub fn download(url: &str, max_bytes: u64) -> Result<Vec<u8>, &'static str> {
+pub fn download(url: &str, max_bytes: u64) -> Result<Vec<u8>, DownloadError> {
     let response = agent().get(url).call();
     let mut response = match response {
         Ok(response) => response,
@@ -129,15 +158,15 @@ pub fn download(url: &str, max_bytes: u64) -> Result<Vec<u8>, &'static str> {
         .map_err(|error| reason(&error))
 }
 
-/// The plain reason for a failed download.
-fn reason(error: &ureq::Error) -> &'static str {
+/// Why a download failed.
+fn reason(error: &ureq::Error) -> DownloadError {
     match error {
-        ureq::Error::StatusCode(404 | 410) => NOT_FOUND,
-        ureq::Error::StatusCode(_) => REFUSED,
-        ureq::Error::Timeout(_) => TOO_SLOW,
-        ureq::Error::BodyExceedsLimit(_) => TOO_LARGE,
-        ureq::Error::Io(e) if e.kind() == ErrorKind::PermissionDenied => PRIVATE,
-        _ => UNREACHABLE,
+        ureq::Error::StatusCode(404 | 410) => DownloadError::NotFound,
+        ureq::Error::StatusCode(_) => DownloadError::Refused,
+        ureq::Error::Timeout(_) => DownloadError::TooSlow,
+        ureq::Error::BodyExceedsLimit(_) => DownloadError::TooLarge,
+        ureq::Error::Io(e) if e.kind() == ErrorKind::PermissionDenied => DownloadError::Private,
+        _ => DownloadError::Unreachable,
     }
 }
 
@@ -152,16 +181,16 @@ fn agent() -> ureq::Agent {
     ureq::Agent::with_parts(
         config,
         ureq::unversioned::transport::DefaultConnector::default(),
-        PublicOnly::default(),
+        PublicResolver::default(),
     )
 }
 
 /// Looks up a site's address like usual, but refuses addresses that aren't
 /// on the public internet. Every connection goes through it, redirects too.
 #[derive(Debug, Default)]
-struct PublicOnly(DefaultResolver);
+struct PublicResolver(DefaultResolver);
 
-impl Resolver for PublicOnly {
+impl Resolver for PublicResolver {
     fn resolve(
         &self,
         uri: &ureq::http::Uri,
@@ -239,10 +268,10 @@ mod tests {
     #[test]
     fn knows_the_site_and_the_full_size_image() {
         assert_eq!(
-            site_of("https://www.Ayse.com:8080/a.jpg").as_deref(),
+            host_of("https://www.Ayse.com:8080/a.jpg").as_deref(),
             Some("ayse.com")
         );
-        assert_eq!(site_of("not an address"), None);
+        assert_eq!(host_of("not an address"), None);
         assert_eq!(
             full_size("https://a.com/up/cake-1024x768.jpg"),
             "https://a.com/up/cake.jpg"
@@ -275,7 +304,7 @@ mod tests {
             ),
         ];
         assert_eq!(
-            point_to_copies(html, &replace),
+            replace_image_urls(html, &replace),
             r#"<img src="/uploads/new.jpg" alt="Cake">"#
         );
     }
@@ -305,7 +334,13 @@ mod tests {
     #[test]
     fn this_machine_is_never_downloaded_from() {
         // Refused before connecting, so this needs no server.
-        assert_eq!(download("http://127.0.0.1:9/cake.jpg", 1000), Err(PRIVATE));
-        assert_eq!(download("http://localhost:9/cake.jpg", 1000), Err(PRIVATE));
+        assert_eq!(
+            download("http://127.0.0.1:9/cake.jpg", 1000),
+            Err(DownloadError::Private)
+        );
+        assert_eq!(
+            download("http://localhost:9/cake.jpg", 1000),
+            Err(DownloadError::Private)
+        );
     }
 }

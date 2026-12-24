@@ -1,6 +1,7 @@
 //! Completed failures share one account limit across sign-in and profile forms.
-use super::{TestSite, ADMIN_EMAIL, ADMIN_PASSWORD};
 use axum::http::StatusCode;
+
+use super::{ADMIN_EMAIL, ADMIN_PASSWORD, TestSite};
 
 async fn wrong_password(site: &mut TestSite, path: &str) -> super::Page {
     if path.ends_with("/off") {

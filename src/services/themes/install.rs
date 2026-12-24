@@ -1,11 +1,11 @@
 //! Putting the bundled themes in `themes/` on start, and upgrading them when
 //! a new Bloogla version ships newer ones.
 
-use super::{BundledThemes, THEMES_DIR};
-
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+
+use super::{BundledThemes, THEMES_DIR};
 
 /// Where replaced themes are kept, in case they're wanted back.
 const BACKUP_DIR: &str = "data/theme-backups";

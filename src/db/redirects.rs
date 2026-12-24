@@ -2,9 +2,9 @@
 //! Bloogla's own redirects for changed post addresses are in `slug_redirects`
 //! (see `db/posts.rs`).
 
-use crate::db::or_log;
-
 use sqlx::SqlitePool;
+
+use crate::db::unwrap_or_log;
 
 /// A redirect in the list.
 #[derive(sqlx::FromRow)]
@@ -17,8 +17,8 @@ pub struct Redirect {
 }
 
 /// Every redirect, newest first.
-pub async fn all(pool: &SqlitePool) -> Vec<Redirect> {
-    or_log(
+pub async fn list(pool: &SqlitePool) -> Vec<Redirect> {
+    unwrap_or_log(
         sqlx::query_as("SELECT id, from_path, to_address FROM redirects ORDER BY id DESC")
             .fetch_all(pool)
             .await,
@@ -27,8 +27,8 @@ pub async fn all(pool: &SqlitePool) -> Vec<Redirect> {
 }
 
 /// Where the old address `from_path` leads, if it's in the list.
-pub async fn target(pool: &SqlitePool, from_path: &str) -> Option<String> {
-    or_log(
+pub async fn find_target(pool: &SqlitePool, from_path: &str) -> Option<String> {
+    unwrap_or_log(
         sqlx::query_scalar("SELECT to_address FROM redirects WHERE from_path = ?")
             .bind(from_path)
             .fetch_optional(pool)
@@ -39,7 +39,7 @@ pub async fn target(pool: &SqlitePool, from_path: &str) -> Option<String> {
 
 /// Add a redirect and return its id, or `None` when the old address already
 /// leads somewhere.
-pub async fn add(
+pub async fn create(
     pool: &SqlitePool,
     from_path: &str,
     to_address: &str,

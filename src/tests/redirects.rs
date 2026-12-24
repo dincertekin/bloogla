@@ -1,8 +1,9 @@
 //! Settings → Advanced: old addresses that send visitors to new ones.
 
-use super::{TestSite, ADMIN_EMAIL, ADMIN_PASSWORD};
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
+
+use super::{ADMIN_EMAIL, ADMIN_PASSWORD, TestSite};
 
 #[tokio::test]
 async fn an_old_address_leads_to_the_new_one() {
@@ -20,11 +21,12 @@ async fn an_old_address_leads_to_the_new_one() {
         .await;
     assert_eq!(added.status, StatusCode::OK);
     assert!(added.body.contains("/hours.html"));
-    assert!(site
-        .get("/admin/settings")
-        .await
-        .body
-        .contains("/hours.html"));
+    assert!(
+        site.get("/admin/settings")
+            .await
+            .body
+            .contains("/hours.html")
+    );
 
     // Letters like ı work in both addresses, and so do links to other sites.
     site.post(

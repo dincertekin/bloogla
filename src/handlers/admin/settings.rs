@@ -1,19 +1,21 @@
 //! The settings page: site details, reading options and email. Each card
 //! saves separately, and so does the menu (Appearance → Menu).
 
-use super::{alert, saved_and_reload};
-use crate::app::models::CurrentUser;
-use crate::app::state::AppState;
-use crate::content::text::escape_html;
-use crate::db::settings::{self, CommentMode, Settings};
-use crate::i18n::Lang;
-
 use askama::Template;
 use axum::extract::{Extension, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum_extra::extract::Form;
 use serde::Deserialize;
+
+use super::{alert, saved_and_reload};
+use crate::app::models::CurrentUser;
+use crate::app::state::AppState;
+use crate::content::seo::check_head_code;
+use crate::content::text::escape_html;
+use crate::db::posts;
+use crate::db::settings::{self, CommentMode, Settings};
+use crate::i18n::Lang;
 
 #[derive(Template)]
 #[template(path = "settings.html")]
@@ -150,7 +152,7 @@ pub async fn page(
     Extension(me): Extension<CurrentUser>,
 ) -> impl IntoResponse {
     let site = settings::load(&state.pool).await;
-    let pages = crate::db::posts::public_pages(&state.pool)
+    let pages = posts::list_public_pages(&state.pool)
         .await
         .into_iter()
         .map(|page| (page.id, page.title))
@@ -186,7 +188,7 @@ pub async fn page(
         auto_backup: site.auto_backup,
         storage: super::backup::StorageCard::new(&site, &me),
         subscribers: super::subscribers::SubscribersCard::load(&state, &site, &me).await,
-        restore: Default::default(),
+        restore: super::backup::RestoreCard::default(),
         import: super::import_export::ImportCard::now(),
         redirects: super::redirects::rows(&state).await,
         update: super::updates::UpdateStatus::load(&state, &site, &me, None),
@@ -194,163 +196,49 @@ pub async fn page(
     }
 }
 
+/// Settings to save: `(key, value)`.
+type Values = Vec<(&'static str, String)>;
+
 /// POST /admin/settings/general -> Update general blog settings via HTMX.
+///
+/// Each card sends its own fields, so only the cards that were sent are read.
 pub async fn update_general(
     State(state): State<AppState>,
     Extension(me): Extension<CurrentUser>,
     Form(form): Form<GeneralSettingsForm>,
-) -> impl IntoResponse {
-    let mut values: Vec<(&str, String)> = Vec::new();
+) -> Response {
+    let mut values = Values::new();
 
-    // "Site" card
-    if let Some(blog_name) = form.blog_name {
-        let blog_name = blog_name.trim().to_string();
-        if blog_name.is_empty() {
-            return settings_error(me.lang, "Give your site a title.");
-        }
-        let publisher_type = match form.publisher_type.as_deref() {
-            Some("Organization") => "Organization",
-            _ => "Person",
-        };
-        let site_icon = form.site_icon.unwrap_or_default().trim().to_string();
-        if !(site_icon.is_empty()
-            || site_icon.starts_with("/uploads/")
-            || site_icon.starts_with("https://"))
-        {
-            return settings_error(me.lang, "Choose the site icon from your media library.");
-        }
-        values.extend([
-            ("blog_name", blog_name),
-            (
-                "blog_description",
-                form.blog_description.unwrap_or_default().trim().to_string(),
-            ),
-            (
-                "publisher_name",
-                form.publisher_name.unwrap_or_default().trim().to_string(),
-            ),
-            ("publisher_type", publisher_type.to_string()),
-            ("news_site", form.news_site.is_some().to_string()),
-            (
-                "language",
-                form.language
-                    .as_deref()
-                    .and_then(Lang::parse)
-                    .unwrap_or_default()
-                    .code()
-                    .to_string(),
-            ),
-            ("site_icon", site_icon),
-        ]);
-        if let Some(zone) = form.timezone.as_deref() {
-            if zone.parse::<chrono_tz::Tz>().is_err() {
-                return settings_error(me.lang, "Choose a time zone from the list.");
-            }
-            values.push(("timezone", zone.to_string()));
+    if let Some(blog_name) = &form.blog_name {
+        match site_values(blog_name, &form) {
+            Ok(site) => values.extend(site),
+            Err(message) => return settings_error(me.lang, message),
         }
     }
-
-    // "Code & ads" card
     if form.code_card.is_some() {
-        let allow_outside_code = form.allow_outside_code.is_some();
-        let head_code = match crate::content::seo::check_head_code(
-            &form.head_code.unwrap_or_default(),
-            allow_outside_code,
-        ) {
-            Ok(code) => code,
+        match code_values(&form) {
+            Ok(code) => values.extend(code),
             Err(message) => {
                 return (
                     StatusCode::UNPROCESSABLE_ENTITY,
                     settings_error(me.lang, message),
                 )
-                    .into_response()
+                    .into_response();
             }
-        };
-        let ads_txt = form
-            .ads_txt
-            .unwrap_or_default()
-            .lines()
-            .map(str::trim_end)
-            .collect::<Vec<_>>()
-            .join("\n")
-            .trim()
-            .to_string();
-        if ads_txt.chars().count() > MAX_ADS_TXT {
-            return (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                settings_error(
-                    me.lang,
-                    "The ads.txt text is too long. It can have up to 10,000 characters.",
-                ),
-            )
-                .into_response();
         }
-        values.extend([
-            ("head_code", head_code),
-            ("allow_outside_code", allow_outside_code.to_string()),
-            ("ads_txt", ads_txt),
-        ]);
     }
-
-    // Appearance → Menu
     if form.menu_card.is_some() {
-        let nav_menu = form.nav_menu.unwrap_or_default().trim().to_string();
-        let menu_lines = nav_menu.lines().filter(|l| !l.trim().is_empty()).count();
-        if settings::parse_menu(&nav_menu).len() != menu_lines {
-            return settings_error(
-                me.lang,
-                "Each menu link needs a name and an address that starts with / or https://.",
-            );
+        match menu_values(&form) {
+            Ok(menu) => values.extend(menu),
+            Err(message) => return settings_error(me.lang, message),
         }
-        values.push(("nav_menu", nav_menu));
     }
-
-    // "Reading" card (always sends posts_per_page)
-    if let Some(per_page) = form.posts_per_page {
-        let posts_per_page = match per_page.trim() {
-            "" => "10".to_string(),
-            v => match v.parse::<u32>() {
-                Ok(n @ 1..=100) => n.to_string(),
-                _ => {
-                    return settings_error(
-                        me.lang,
-                        "Posts per page must be a number from 1 to 100.",
-                    )
-                }
-            },
-        };
-        let home_page = match form.home_page.as_deref().map(str::trim) {
-            None | Some("" | "0") => String::new(),
-            Some(id) => {
-                let Ok(id) = id.parse::<i64>() else {
-                    return settings_error(me.lang, "Choose a page from the list.");
-                };
-                if crate::db::posts::find_public_page(&state.pool, id)
-                    .await
-                    .is_none()
-                {
-                    return settings_error(me.lang, "Choose a page from the list.");
-                }
-                if page_at_blog(&state).await {
-                    return settings_error(
-                        me.lang,
-                        "You have a page at /blog. Change its address first, because your posts will be shown there.",
-                    );
-                }
-                id.to_string()
-            }
-        };
-        values.extend([
-            ("home_page", home_page),
-            ("posts_per_page", posts_per_page),
-            ("show_views", form.show_views.is_some().to_string()),
-            (
-                "comments",
-                CommentMode::parse(form.comments.as_deref().unwrap_or_default())
-                    .as_str()
-                    .to_string(),
-            ),
-        ]);
+    // The "Reading" card always sends posts_per_page.
+    if let Some(posts_per_page) = &form.posts_per_page {
+        match reading_values(&state, posts_per_page, &form).await {
+            Ok(reading) => values.extend(reading),
+            Err(message) => return settings_error(me.lang, message),
+        }
     }
 
     // People who haven't picked their own language see the admin panel in
@@ -369,6 +257,129 @@ pub async fn update_general(
     let response = save(&state, me.lang, &values, saved).await;
     log_outside_code_changes(&state, &me, &before).await;
     response
+}
+
+/// What the "Site" card saves, or what's wrong with it.
+fn site_values(blog_name: &str, form: &GeneralSettingsForm) -> Result<Values, &'static str> {
+    let blog_name = blog_name.trim();
+    if blog_name.is_empty() {
+        return Err("Give your site a title.");
+    }
+    let publisher_type = match form.publisher_type.as_deref() {
+        Some("Organization") => "Organization",
+        _ => "Person",
+    };
+    let site_icon = trimmed(form.site_icon.as_deref());
+    if !(site_icon.is_empty()
+        || site_icon.starts_with("/uploads/")
+        || site_icon.starts_with("https://"))
+    {
+        return Err("Choose the site icon from your media library.");
+    }
+    let language = form
+        .language
+        .as_deref()
+        .and_then(Lang::parse)
+        .unwrap_or_default();
+    let mut values = vec![
+        ("blog_name", blog_name.to_string()),
+        (
+            "blog_description",
+            trimmed(form.blog_description.as_deref()),
+        ),
+        ("publisher_name", trimmed(form.publisher_name.as_deref())),
+        ("publisher_type", publisher_type.to_string()),
+        ("news_site", form.news_site.is_some().to_string()),
+        ("language", language.code().to_string()),
+        ("site_icon", site_icon),
+    ];
+    if let Some(zone) = &form.timezone {
+        if zone.parse::<chrono_tz::Tz>().is_err() {
+            return Err("Choose a time zone from the list.");
+        }
+        values.push(("timezone", zone.clone()));
+    }
+    Ok(values)
+}
+
+/// What the "Code & ads" card saves, or what's wrong with it.
+fn code_values(form: &GeneralSettingsForm) -> Result<Values, &'static str> {
+    let allow_outside_code = form.allow_outside_code.is_some();
+    let head_code = check_head_code(
+        form.head_code.as_deref().unwrap_or_default(),
+        allow_outside_code,
+    )?;
+    let ads_txt = form
+        .ads_txt
+        .as_deref()
+        .unwrap_or_default()
+        .lines()
+        .map(str::trim_end)
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim()
+        .to_string();
+    if ads_txt.chars().count() > MAX_ADS_TXT {
+        return Err("The ads.txt text is too long. It can have up to 10,000 characters.");
+    }
+    Ok(vec![
+        ("head_code", head_code),
+        ("allow_outside_code", allow_outside_code.to_string()),
+        ("ads_txt", ads_txt),
+    ])
+}
+
+/// What Appearance → Menu saves, or what's wrong with it.
+fn menu_values(form: &GeneralSettingsForm) -> Result<Values, &'static str> {
+    let nav_menu = trimmed(form.nav_menu.as_deref());
+    let menu_lines = nav_menu.lines().filter(|l| !l.trim().is_empty()).count();
+    if settings::parse_menu(&nav_menu).len() != menu_lines {
+        return Err("Each menu link needs a name and an address that starts with / or https://.");
+    }
+    Ok(vec![("nav_menu", nav_menu)])
+}
+
+/// What the "Reading" card saves, or what's wrong with it.
+async fn reading_values(
+    state: &AppState,
+    posts_per_page: &str,
+    form: &GeneralSettingsForm,
+) -> Result<Values, &'static str> {
+    let posts_per_page = match posts_per_page.trim() {
+        "" => 10,
+        typed => match typed.parse::<u32>() {
+            Ok(count @ 1..=100) => count,
+            _ => return Err("Posts per page must be a number from 1 to 100."),
+        },
+    };
+    let home_page = match form.home_page.as_deref().map(str::trim) {
+        None | Some("" | "0") => String::new(),
+        Some(id) => {
+            const NOT_LISTED: &str = "Choose a page from the list.";
+            let id: i64 = id.parse().map_err(|_| NOT_LISTED)?;
+            posts::find_public_page(&state.pool, id)
+                .await
+                .ok_or(NOT_LISTED)?;
+            if page_at_blog(state).await {
+                return Err(
+                    "You have a page at /blog. Change its address first, because your posts will be shown there.",
+                );
+            }
+            id.to_string()
+        }
+    };
+    let comments = CommentMode::parse(form.comments.as_deref().unwrap_or_default());
+    Ok(vec![
+        ("home_page", home_page),
+        ("posts_per_page", posts_per_page.to_string()),
+        ("show_views", form.show_views.is_some().to_string()),
+        ("comments", comments.as_str().to_string()),
+    ])
+}
+
+/// A text field without spaces around it; empty when it wasn't sent.
+fn trimmed(field: Option<&str>) -> String {
+    field.unwrap_or_default().trim().to_string()
 }
 
 /// The longest `/ads.txt` kept. Ad networks' files are a few lines.
@@ -397,12 +408,12 @@ async fn log_outside_code_changes(state: &AppState, me: &CurrentUser, before: &S
 /// Whether a page (not in the trash) already uses the address `/blog`, where
 /// the posts go when a page is the home page.
 async fn page_at_blog(state: &AppState) -> bool {
-    crate::db::posts::page_exists(&state.pool, "blog").await
+    posts::page_exists(&state.pool, "blog").await
 }
 
 /// Whether this person uses the site's language for the admin panel.
 async fn follows_site_language(state: &AppState, user_id: i64) -> bool {
-    crate::db::users::language_of(&state.pool, user_id)
+    crate::db::users::find_language(&state.pool, user_id)
         .await
         .is_empty()
 }
@@ -514,6 +525,9 @@ pub async fn send_test_email(
                 escape_html(&me.email),
             ),
         ),
-        Err(e) => settings_error(me.lang, &me.tv("Couldn't send: {error}", escape_html(&e))),
+        Err(e) => settings_error(
+            me.lang,
+            &me.tv("Couldn't send: {error}", escape_html(&e.to_string())),
+        ),
     }
 }

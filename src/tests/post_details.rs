@@ -1,8 +1,9 @@
 //! What a post says about itself besides its text: summary, author, updated
 //! date, cover description, related posts, and being pinned to the top.
 
-use super::{Page, TestSite, ADMIN_PASSWORD};
 use axum::http::StatusCode;
+
+use super::{ADMIN_PASSWORD, Page, TestSite};
 
 /// Save post 1 from the editor, with these fields besides the usual ones.
 async fn save(site: &mut TestSite, fields: &[(&str, &str)]) -> Page {
@@ -51,14 +52,17 @@ async fn a_summary_replaces_the_beginning_of_the_text() {
     let post = site.get("/post/lemon-cake").await.body;
     assert!(post.contains(&description(escaped)), "{post}");
     assert!(site.get("/").await.body.contains(escaped));
-    assert!(site
-        .get("/rss.xml")
-        .await
-        .body
-        .contains(&format!("<description>{escaped}</description>")));
+    assert!(
+        site.get("/rss.xml")
+            .await
+            .body
+            .contains(&format!("<description>{escaped}</description>"))
+    );
     // It leaves with the export too.
     let export = site.get("/admin/export/wordpress.xml").await.body;
-    assert!(export.contains("<excerpt:encoded><![CDATA[My gran's <best> cake]]></excerpt:encoded>"));
+    assert!(
+        export.contains("<excerpt:encoded><![CDATA[My gran's <best> cake]]></excerpt:encoded>")
+    );
 }
 
 #[tokio::test]
@@ -87,55 +91,64 @@ async fn an_update_shows_only_when_the_writer_marks_it() {
 
     // It stays through later saves, until it's taken away.
     save(&mut site, &[]).await;
-    assert!(site
-        .get("/post/lemon-cake")
-        .await
-        .body
-        .contains("dt-updated"));
+    assert!(
+        site.get("/post/lemon-cake")
+            .await
+            .body
+            .contains("dt-updated")
+    );
     save(&mut site, &[("remove_updated", "1")]).await;
-    assert!(!site
-        .get("/post/lemon-cake")
-        .await
-        .body
-        .contains("dt-updated"));
+    assert!(
+        !site
+            .get("/post/lemon-cake")
+            .await
+            .body
+            .contains("dt-updated")
+    );
 
     // A draft nobody has seen can't be updated.
     save(&mut site, &[("status", "draft")]).await;
     save(&mut site, &[("mark_updated", "1")]).await;
-    assert!(!site
-        .get("/post/lemon-cake")
-        .await
-        .body
-        .contains("dt-updated"));
+    assert!(
+        !site
+            .get("/post/lemon-cake")
+            .await
+            .body
+            .contains("dt-updated")
+    );
 }
 
 #[tokio::test]
 async fn an_editor_can_change_who_wrote_a_post_and_an_author_cannot() {
     let mut site = TestSite::with_owner().await;
     site.publish("Lemon cake", "published").await;
-    assert!(!site
-        .get("/admin/posts/1/edit")
-        .await
-        .body
-        .contains("author_id"));
+    assert!(
+        !site
+            .get("/admin/posts/1/edit")
+            .await
+            .body
+            .contains("author_id")
+    );
     let ada = add_person(&site, "Ada", "ada@example.com", "author").await;
     let ada = ada.to_string();
-    assert!(site
-        .get("/admin/posts/1/edit")
-        .await
-        .body
-        .contains(&format!(r#"<option value="{ada}" >Ada</option>"#)));
+    assert!(
+        site.get("/admin/posts/1/edit")
+            .await
+            .body
+            .contains(&format!(r#"<option value="{ada}" >Ada</option>"#))
+    );
 
     save(&mut site, &[("author_id", &ada)]).await;
     let post = site.get("/post/lemon-cake").await.body;
     assert!(post.contains(r#""name":"Ada""#), "{post}");
     // Someone who has no account anymore can't be chosen.
     save(&mut site, &[("author_id", "999")]).await;
-    assert!(site
-        .get("/post/lemon-cake")
-        .await
-        .body
-        .contains(r#""name":"Ada""#));
+    assert!(
+        site.get("/post/lemon-cake")
+            .await
+            .body
+            .contains(r#""name":"Ada""#)
+    );
 
     // Ada may edit her own post, but not hand it to the owner, or pin it.
     site.new_visitor();
@@ -247,11 +260,12 @@ async fn a_covers_description_comes_from_media() {
     .unwrap();
     save(&mut site, &[("cover_image", "/uploads/cake.jpg")]).await;
     let reminder = "This picture has no description";
-    assert!(site
-        .get("/admin/posts/1/edit")
-        .await
-        .body
-        .contains(reminder));
+    assert!(
+        site.get("/admin/posts/1/edit")
+            .await
+            .body
+            .contains(reminder)
+    );
 
     sqlx::query("UPDATE media SET alt_text = 'A \"tall\" cake'")
         .execute(&site.pool)
@@ -259,11 +273,13 @@ async fn a_covers_description_comes_from_media() {
         .unwrap();
     let post = site.get("/post/lemon-cake").await.body;
     assert!(post.contains(r#"alt="A &quot;tall&quot; cake""#), "{post}");
-    assert!(!site
-        .get("/admin/posts/1/edit")
-        .await
-        .body
-        .contains(reminder));
+    assert!(
+        !site
+            .get("/admin/posts/1/edit")
+            .await
+            .body
+            .contains(reminder)
+    );
 }
 
 #[tokio::test]

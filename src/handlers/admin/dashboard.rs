@@ -3,18 +3,18 @@
 //! an answer, what to fix (HTTPS, backups, email, updates) and the first steps
 //! for a new site. Then top posts, referring sites and totals.
 
-use crate::app::models::CurrentUser;
-use crate::app::state::AppState;
-use crate::content::text::display_datetime;
-use crate::db::analytics::{self, TopPost};
-use crate::db::settings;
-use crate::services::backup as backups;
-use crate::services::updates;
-
 use askama::Template;
 use axum::extract::{Extension, State};
 use axum::response::{IntoResponse, Redirect};
 use tower_sessions::Session;
+
+use crate::app::models::CurrentUser;
+use crate::app::state::AppState;
+use crate::content::text::display_datetime;
+use crate::db::analytics::{self, TopPost};
+use crate::db::settings::{self, Settings};
+use crate::services::backup as backups;
+use crate::services::updates;
 
 /// Width and height of the views chart, in SVG units.
 const CHART_W: f64 = 600.0;
@@ -84,10 +84,10 @@ fn sections(me: &CurrentUser, saved: &str) -> Vec<Section> {
             None => (part.trim(), true),
         };
         let known = SECTIONS.iter().find(|known| **known == id);
-        if let Some(id) = known {
-            if !ids.iter().any(|(seen, _)| seen == id) {
-                ids.push((id, shown));
-            }
+        if let Some(id) = known
+            && !ids.iter().any(|(seen, _)| seen == id)
+        {
+            ids.push((id, shown));
         }
     }
     for id in SECTIONS {
@@ -161,36 +161,51 @@ async fn site_health(state: &AppState, me: &CurrentUser) -> Vec<HealthRow> {
         return Vec::new();
     }
     let site = settings::load(&state.pool).await;
-    let mut rows = Vec::new();
+    [
+        https_health(&state.config.base_url, me),
+        Some(backup_health(&site, me)),
+        storage_health(&site, me),
+        email_health(&site, me),
+        Some(update_health(state, &site, me)),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
 
-    // A site tried out on someone's own computer doesn't need HTTPS.
-    let base_url = &state.config.base_url;
+/// `None` for a site tried out on someone's own computer, which doesn't
+/// need HTTPS.
+fn https_health(base_url: &str, me: &CurrentUser) -> Option<HealthRow> {
     let on_this_computer = ["http://localhost", "http://127.0.0.1"]
         .iter()
         .any(|local| base_url.starts_with(local));
-    if !on_this_computer {
-        let https = base_url.starts_with("https://");
-        rows.push(HealthRow {
-            ok: https,
-            text: if https {
-                me.t("Visitors reach your site over HTTPS.").to_string()
-            } else {
-                me.t("Your site doesn't use HTTPS, so browsers mark it as not secure.")
-                    .to_string()
-            },
-            link: (!https).then(|| {
-                (
-                    "https://github.com/dincertekin/bloogla/blob/main/docs/running.md#on-a-server"
-                        .to_string(),
-                    me.t("How to turn it on"),
-                )
-            }),
-        });
+    if on_this_computer {
+        return None;
     }
+    let https = base_url.starts_with("https://");
+    Some(HealthRow {
+        ok: https,
+        text: if https {
+            me.t("Visitors reach your site over HTTPS.").to_string()
+        } else {
+            me.t("Your site doesn't use HTTPS, so browsers mark it as not secure.")
+                .to_string()
+        },
+        link: (!https).then(|| {
+            (
+                "https://github.com/dincertekin/bloogla/blob/main/docs/running.md#on-a-server"
+                    .to_string(),
+                me.t("How to turn it on"),
+            )
+        }),
+    })
+}
 
+fn backup_health(site: &Settings, me: &CurrentUser) -> HealthRow {
     let backup_settings = Some(("/admin/settings#backup".to_string(), me.t("Backup")));
-    let last_backup = backups::last_automatic_backup().map(chrono::DateTime::<chrono::Utc>::from);
-    rows.push(match (site.auto_backup, last_backup) {
+    let last_backup =
+        backups::last_automatic_backup_time().map(chrono::DateTime::<chrono::Utc>::from);
+    match (site.auto_backup, last_backup) {
         (false, _) => HealthRow {
             ok: false,
             text: me.t("Daily backups are off.").to_string(),
@@ -198,7 +213,9 @@ async fn site_health(state: &AppState, me: &CurrentUser) -> Vec<HealthRow> {
         },
         (true, None) => HealthRow {
             ok: true,
-            text: me.t("Daily backups are on. The first one is saved within the hour.").to_string(),
+            text: me
+                .t("Daily backups are on. The first one is saved within the hour.")
+                .to_string(),
             link: None,
         },
         (true, Some(saved)) => {
@@ -218,57 +235,66 @@ async fn site_health(state: &AppState, me: &CurrentUser) -> Vec<HealthRow> {
                 link: late.then_some(backup_settings).flatten(),
             }
         }
-    });
-
-    if site.storage_on {
-        rows.push(if !site.storage_last_problem.is_empty() {
-            HealthRow {
-                ok: false,
-                text: format!(
-                    "{} {}",
-                    me.t("The last copy to your storage failed."),
-                    me.lang.t_owned(&site.storage_last_problem)
-                ),
-                link: Some(("/admin/settings#backup".to_string(), me.t("Backup"))),
-            }
-        } else if site.storage_last_copied.is_empty() {
-            HealthRow {
-                ok: true,
-                text: me
-                    .t("Backups will be copied to your storage within the hour.")
-                    .to_string(),
-                link: None,
-            }
-        } else {
-            let when = display_datetime(me.lang, site.timezone, &site.storage_last_copied);
-            HealthRow {
-                ok: true,
-                text: me.tv(
-                    "Backups are copied to your storage. Last copy: {date}.",
-                    when,
-                ),
-                link: None,
-            }
-        });
     }
+}
 
+/// `None` when copying to storage is off.
+fn storage_health(site: &Settings, me: &CurrentUser) -> Option<HealthRow> {
+    if !site.storage_on {
+        return None;
+    }
+    Some(if !site.storage_last_problem.is_empty() {
+        HealthRow {
+            ok: false,
+            text: format!(
+                "{} {}",
+                me.t("The last copy to your storage failed."),
+                me.lang.t_owned(&site.storage_last_problem)
+            ),
+            link: Some(("/admin/settings#backup".to_string(), me.t("Backup"))),
+        }
+    } else if site.storage_last_copied.is_empty() {
+        HealthRow {
+            ok: true,
+            text: me
+                .t("Backups will be copied to your storage within the hour.")
+                .to_string(),
+            link: None,
+        }
+    } else {
+        let when = display_datetime(me.lang, site.timezone, &site.storage_last_copied);
+        HealthRow {
+            ok: true,
+            text: me.tv(
+                "Backups are copied to your storage. Last copy: {date}.",
+                when,
+            ),
+            link: None,
+        }
+    })
+}
+
+/// `None` while email isn't set up and the first steps already ask for it.
+fn email_health(site: &Settings, me: &CurrentUser) -> Option<HealthRow> {
     let email = !site.smtp_host.is_empty();
-    // The first steps already ask for it while they show.
-    if email || site.checklist_hidden {
-        rows.push(HealthRow {
-            ok: email,
-            text: if email {
-                me.t("Email is set up.").to_string()
-            } else {
-                me.t("Email isn't set up, so you won't hear about new comments and can't reset a forgotten password.")
-                    .to_string()
-            },
-            link: (!email).then(|| ("/admin/settings#email".to_string(), me.t("Set up email"))),
-        });
+    if !email && !site.checklist_hidden {
+        return None;
     }
+    Some(HealthRow {
+        ok: email,
+        text: if email {
+            me.t("Email is set up.").to_string()
+        } else {
+            me.t("Email isn't set up, so you won't hear about new comments and can't reset a forgotten password.")
+                    .to_string()
+        },
+        link: (!email).then(|| ("/admin/settings#email".to_string(), me.t("Set up email"))),
+    })
+}
 
+fn update_health(state: &AppState, site: &Settings, me: &CurrentUser) -> HealthRow {
     let current = updates::CURRENT_VERSION;
-    rows.push(match updates::available(&state.newer_release) {
+    match updates::available(&state.newer_release) {
         Some(release) => HealthRow {
             ok: false,
             text: me.tv2(
@@ -292,9 +318,7 @@ async fn site_health(state: &AppState, me: &CurrentUser) -> Vec<HealthRow> {
             ),
             link: Some(("/admin/settings#updates".to_string(), me.t("Updates"))),
         },
-    });
-
-    rows
+    }
 }
 
 /// One of the first steps on a new site.
@@ -315,8 +339,8 @@ async fn first_steps(state: &AppState, me: &CurrentUser) -> Vec<Step> {
     }
     // Sample posts are added at setup, so a post written more than a few
     // minutes after the first account was made is the owner's own.
-    let wrote_a_post = crate::db::posts::owner_wrote_a_post(&state.pool).await;
-    let two_factor = crate::db::users::two_factor(&state.pool, me.id)
+    let wrote_a_post = crate::db::posts::has_post_by_owner(&state.pool).await;
+    let two_factor = crate::db::users::find_two_factor(&state.pool, me.id)
         .await
         .is_some();
     let steps = vec![
@@ -378,7 +402,7 @@ pub async fn page(
         .ok()
         .flatten()
         .unwrap_or(false);
-    let (total_posts, total_drafts, total_views) = analytics::totals(&state.pool).await;
+    let totals = analytics::totals(&state.pool).await;
     let top_posts = analytics::top_posts(&state.pool).await;
     let max_views = top_posts.first().map_or(1, |p| p.views.max(1));
 
@@ -411,28 +435,28 @@ pub async fn page(
     let chart_start = me.lang.day_month(series[0].0);
 
     let referrers = analytics::top_referrers(&state.pool).await;
-    let max_referrer = referrers.first().map(|(_, v)| *v).unwrap_or(1).max(1);
+    let max_referrer = referrers.first().map_or(1, |(_, v)| *v).max(1);
 
     let (healthy, problems) = site_health(&state, &me)
         .await
         .into_iter()
         .partition(|row| row.ok);
-    let saved_layout = crate::db::users::dashboard_layout(&state.pool, me.id).await;
+    let saved_layout = crate::db::users::find_dashboard_layout(&state.pool, me.id).await;
     let sections = sections(&me, &saved_layout);
 
     let blog_name = settings::load(&state.pool).await.blog_name.clone();
     let steps = first_steps(&state, &me).await;
 
     DashboardTemplate {
-        problems,
-        healthy,
-        sections,
         blog_name,
         me,
+        sections,
+        problems,
+        healthy,
         welcome,
-        total_posts,
-        total_drafts,
-        total_views,
+        total_posts: totals.posts,
+        total_drafts: totals.drafts,
+        total_views: totals.views,
         top_posts,
         max_views,
         views_30d,

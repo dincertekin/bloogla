@@ -2,6 +2,12 @@
 //! The work itself (asking GitHub, checking signatures, restarting) is in
 //! `services/updates.rs`.
 
+use askama::Template;
+use axum::extract::{Extension, State};
+use axum::response::{IntoResponse, Response};
+use axum_extra::extract::Form;
+use serde::Deserialize;
+
 use super::alert;
 use crate::app::models::CurrentUser;
 use crate::app::security::log_event;
@@ -9,12 +15,6 @@ use crate::app::state::AppState;
 use crate::content::text::{display_datetime, escape_html};
 use crate::db::settings::{self, Settings};
 use crate::services::updates::{self, InstallMethod, Release};
-
-use askama::Template;
-use axum::extract::{Extension, State};
-use axum::response::{IntoResponse, Response};
-use axum_extra::extract::Form;
-use serde::Deserialize;
 
 /// What Settings → Advanced shows: the version, what the last check found,
 /// and how this server can be updated.
@@ -57,12 +57,12 @@ impl UpdateStatus {
 
     /// This server can download the new version and restart by itself.
     pub fn can_install(&self) -> bool {
-        self.method == InstallMethod::Itself
+        self.method == InstallMethod::Automatic
             && self.newer.as_ref().is_some_and(|r| r.download.is_some())
     }
 
     pub fn can_update_itself(&self) -> bool {
-        self.method == InstallMethod::Itself
+        self.method == InstallMethod::Automatic
     }
 
     pub fn in_docker(&self) -> bool {
@@ -87,7 +87,10 @@ pub async fn check(
         Ok(_) => None,
         Err(e) => {
             tracing::warn!("Could not check for updates: {e}");
-            Some(me.tv("Couldn't reach GitHub: {error}", escape_html(&e)))
+            Some(me.tv(
+                "Couldn't reach GitHub: {error}",
+                escape_html(&e.to_string()),
+            ))
         }
     };
     let site = settings::load(&state.pool).await;
@@ -104,7 +107,7 @@ pub async fn install(
     let Some(release) = updates::available(&state.newer_release) else {
         return alert(me.lang, "error", "Check for updates first.");
     };
-    if updates::install_method() != InstallMethod::Itself {
+    if updates::install_method() != InstallMethod::Automatic {
         return alert(
             me.lang,
             "error",
@@ -135,7 +138,7 @@ pub async fn install(
             "error",
             &me.tv(
                 "Couldn't install the update: {error}",
-                escape_html(&me.lang.t_owned(&e)),
+                escape_html(&me.lang.t_owned(&e.to_string())),
             ),
         ),
     }

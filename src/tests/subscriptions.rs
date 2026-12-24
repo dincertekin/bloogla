@@ -1,8 +1,9 @@
 //! Email subscriptions: the form under posts, confirming, unsubscribing,
 //! the editor's checkbox and which posts go out.
 
-use super::TestSite;
 use axum::http::StatusCode;
+
+use super::TestSite;
 
 /// The form's hidden opening time, `seconds_ago`.
 fn opened(seconds_ago: i64) -> String {
@@ -79,11 +80,12 @@ async fn a_reader_subscribes_confirms_and_unsubscribes() {
     );
     let (token, confirmed) = subscriber(&site, "reader@example.com").await.unwrap();
     assert!(!confirmed, "waits for the link in the email");
-    assert!(site
-        .get(sent.location())
-        .await
-        .body
-        .contains("open the email we just sent you"));
+    assert!(
+        site.get(sent.location())
+            .await
+            .body
+            .contains("open the email we just sent you")
+    );
 
     // Asking again keeps the same link.
     site.post(
@@ -108,9 +110,11 @@ async fn a_reader_subscribes_confirms_and_unsubscribes() {
 
     // Opening the unsubscribe link only asks; the button unsubscribes.
     let asked = site.get(&format!("/unsubscribe/{token}")).await;
-    assert!(asked
-        .body
-        .contains(&format!(r#"action="/unsubscribe/{token}""#)));
+    assert!(
+        asked
+            .body
+            .contains(&format!(r#"action="/unsubscribe/{token}""#))
+    );
     assert!(subscriber(&site, "reader@example.com").await.is_some());
     // Email apps' own button posts without a browser's headers.
     let request = axum::http::Request::post(format!("/unsubscribe/{token}"));
@@ -173,9 +177,11 @@ async fn a_ticked_post_is_sent_once_and_old_posts_never() {
         .await
         .unwrap();
     // A draft isn't sent.
-    assert!(crate::db::posts::due_for_subscribers(&site.pool)
-        .await
-        .is_empty());
+    assert!(
+        crate::db::posts::list_due_for_subscribers(&site.pool)
+            .await
+            .is_empty()
+    );
 
     site.post(
         &format!("/admin/posts/{id}/edit"),
@@ -188,16 +194,18 @@ async fn a_ticked_post_is_sent_once_and_old_posts_never() {
         ],
     )
     .await;
-    let due = crate::db::posts::due_for_subscribers(&site.pool).await;
+    let due = crate::db::posts::list_due_for_subscribers(&site.pool).await;
     assert_eq!(due.len(), 1);
     assert!(crate::db::posts::mark_emailed(&site.pool, id).await);
     assert!(
         !crate::db::posts::mark_emailed(&site.pool, id).await,
         "only once"
     );
-    assert!(crate::db::posts::due_for_subscribers(&site.pool)
-        .await
-        .is_empty());
+    assert!(
+        crate::db::posts::list_due_for_subscribers(&site.pool)
+            .await
+            .is_empty()
+    );
     // Once sent (or public), the editor doesn't offer it again.
     let editor = site.get(&format!("/admin/posts/{id}/edit")).await.body;
     assert!(!editor.contains(r#"name="email_subscribers""#));
@@ -210,9 +218,11 @@ async fn a_ticked_post_is_sent_once_and_old_posts_never() {
     .execute(&site.pool)
     .await
     .unwrap();
-    assert!(crate::db::posts::due_for_subscribers(&site.pool)
-        .await
-        .is_empty());
+    assert!(
+        crate::db::posts::list_due_for_subscribers(&site.pool)
+            .await
+            .is_empty()
+    );
 }
 
 #[tokio::test]

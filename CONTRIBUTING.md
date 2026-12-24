@@ -20,7 +20,7 @@ request.
 
 ## Setting up
 
-You need [Rust](https://rustup.rs). Nothing else.
+You need a current stable [Rust](https://rustup.rs). Nothing else.
 
 ```bash
 git clone https://github.com/dincertekin/bloogla
@@ -60,7 +60,7 @@ src/main.rs          start here
 src/server/          routes.rs (every address), middleware.rs (checks on every request)
 src/handlers/admin/  the code behind each admin screen
 src/handlers/site/   the public pages
-src/db/              every database query, one file per table
+src/db/              every database query, one file per table (posts/ is a folder)
 src/services/        email, backups, images, videos, import, export, themes, updates
 src/content/         Markdown, shortcodes, SEO tags, dates
 src/i18n/            translations
@@ -82,17 +82,14 @@ screen works the same way.
 4. `src/handlers/admin/redirects.rs`: `create` gets `State(state)` (the
    database), `Extension(me)` (who's asking) and `Form(form)` (what was
    typed), and checks the input.
-5. `src/db/redirects.rs`: `redirects::add` saves it. All SQL is in `src/db/`.
+5. `src/db/redirects.rs`: `redirects::create` saves it. All SQL is in `src/db/`.
 6. `admin/templates/redirect_item.html`: the new row, which htmx adds to the
    list.
 
 Public pages are the same until step 6, where a theme draws the page.
 
-Three Rust patterns you'll see everywhere:
-
-- `let Some(x) = ... else { return ... };`: stop here if there's nothing.
-- `?`: stop here and pass the error on.
-- `.await`: wait for the database or network without blocking other visitors.
+How the Rust code is named and written is in [AGENTS.md](AGENTS.md), under
+"Rust style".
 
 ## Adding something new
 
@@ -101,7 +98,8 @@ Three Rust patterns you'll see everywhere:
   `src/handlers/admin/<name>.rs`. Add the template to `templates_answer_requests!`
   in `src/handlers/admin/mod.rs`, and the route to the right role group.
 - **A setting:** a field and its default in `src/db/settings.rs`.
-- **A query:** a plainly named function in `src/db/`, called from the handler.
+- **A query:** a function in `src/db/` (`find_*`, `list_*`, `count_*`...),
+  called from the handler.
 - **A table or column:** a new file in `migrations/`. Never edit an old one.
 - **Interface text:** `me.t("...")`, and a line in each file in `src/i18n/`.
   `cargo test` lists what's missing.

@@ -1,8 +1,9 @@
 //! The demo content `cargo run` adds after setup: it saves, and every
 //! bundled theme draws it. (Setup in tests doesn't add it.)
 
-use super::TestSite;
 use axum::http::StatusCode;
+
+use super::TestSite;
 
 #[tokio::test]
 async fn the_demo_content_fills_a_site_that_every_theme_draws() {

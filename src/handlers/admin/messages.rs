@@ -1,17 +1,17 @@
 //! Messages: what visitors send with the contact form (`[contact-form]` in
 //! a page). Read here, answered by email, deleted when done.
 
+use askama::Template;
+use axum::extract::{Extension, Path, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+
 use crate::app::models::CurrentUser;
 use crate::app::state::AppState;
 use crate::content::text::{display_datetime, escape_html, url_encode};
 use crate::db::{messages, settings};
 use crate::handlers::site::comments::paragraphs;
 use crate::server::routes::post_path;
-
-use askama::Template;
-use axum::extract::{Extension, Path, State};
-use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
 
 /// A message in the list.
 pub struct MessageRow {
@@ -43,7 +43,7 @@ pub async fn page(
     State(state): State<AppState>,
     Extension(me): Extension<CurrentUser>,
 ) -> Response {
-    let rows = messages::all(&state.pool).await;
+    let rows = messages::list(&state.pool).await;
     messages::mark_all_read(&state.pool).await;
 
     let site = settings::load(&state.pool).await;

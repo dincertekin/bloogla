@@ -4,15 +4,10 @@
 //! `<item>` for every post, page and uploaded image, with their comments.
 //! Only what Bloogla uses is read; everything else is skipped.
 
-use quick_xml::events::Event;
 use quick_xml::Reader;
+use quick_xml::events::Event;
 
-/// What doesn't look like a WordPress export at all.
-pub const NOT_WORDPRESS: &str =
-    "The file is not a WordPress export. In WordPress, use Tools → Export.";
-/// A WordPress export that is cut short or broken.
-pub const DAMAGED: &str =
-    "The file is damaged or incomplete. Export it from WordPress again and try once more.";
+use super::ImportError;
 
 /// Everything read from an export file.
 #[derive(Debug, Default)]
@@ -109,147 +104,172 @@ pub struct Comment {
     pub kind: String,
 }
 
-/// Read an export file. Fails with [`NOT_WORDPRESS`] or [`DAMAGED`].
-pub fn read(xml: &[u8]) -> Result<Export, &'static str> {
+/// Read an export file. Fails with [`ImportError::NotWordPress`] or
+/// [`ImportError::Damaged`].
+pub fn read(xml: &[u8]) -> Result<Export, ImportError> {
     let mut reader = Reader::from_reader(xml);
-    let mut export = Export::default();
-    let mut is_wordpress = false;
-
-    // Where we are: the names of the open elements, outermost first.
-    let mut open: Vec<String> = Vec::new();
-    // The text of the element that is open now.
-    let mut text = String::new();
-    let mut author = Author::default();
-    let mut item = Item::default();
-    let mut comment = Comment::default();
-    // A `<wp:postmeta>`: its key, then its value.
-    let mut meta_key = String::new();
-    // Inside `<category domain="category">` (a category) or
-    // `domain="post_tag"` (a tag): which list the name goes to.
-    let mut in_term: Option<Term> = None;
-
+    let mut parser = Parser::default();
     let mut buffer = Vec::new();
     loop {
         let event = reader.read_event_into(&mut buffer).map_err(|_| {
-            if is_wordpress {
-                DAMAGED
+            if parser.is_wordpress {
+                ImportError::Damaged
             } else {
-                NOT_WORDPRESS
+                ImportError::NotWordPress
             }
         })?;
+        if matches!(event, Event::Eof) {
+            break;
+        }
+        parser.handle(event)?;
+        buffer.clear();
+    }
+
+    if !parser.is_wordpress {
+        return Err(ImportError::NotWordPress);
+    }
+    if !parser.open.is_empty() {
+        return Err(ImportError::Damaged);
+    }
+    Ok(parser.export)
+}
+
+/// What's been read so far, and where in the file we are.
+#[derive(Default)]
+struct Parser {
+    export: Export,
+    is_wordpress: bool,
+    /// The names of the open elements, outermost first.
+    open: Vec<String>,
+    /// The text of the element that is open now.
+    text: String,
+    /// The author, item and comment being read, until their element ends.
+    author: Author,
+    item: Item,
+    comment: Comment,
+    /// A `<wp:postmeta>` has a key, then its value.
+    meta_key: String,
+    /// Inside `<category domain="category">` (a category) or
+    /// `domain="post_tag"` (a tag): which list the name goes to.
+    in_term: Option<Term>,
+}
+
+impl Parser {
+    fn handle(&mut self, event: Event) -> Result<(), ImportError> {
         match event {
             Event::Start(start) => {
                 let name = start.name().as_ref().to_string();
                 if name == "category" {
-                    in_term = term_of(&start);
+                    self.in_term = term_of(&start);
                 }
-                open.push(name);
-                text.clear();
+                self.open.push(name);
+                self.text.clear();
             }
             // The reader already turned the file into text; line endings
             // become `\n` as XML says.
-            Event::Text(part) => text.push_str(&part.xml10_content()),
-            Event::CData(part) => text.push_str(&part.into_inner()),
+            Event::Text(part) => self.text.push_str(&part.xml10_content()),
+            Event::CData(part) => self.text.push_str(&part.into_inner()),
             // `&amp;`, `&#233;`...: XML's way of writing characters.
             Event::GeneralRef(reference) => {
-                if let Ok(Some(character)) = reference.resolve_char_ref() {
-                    text.push(character);
-                } else {
-                    let name: &str = &reference;
-                    match name {
-                        "amp" => text.push('&'),
-                        "lt" => text.push('<'),
-                        "gt" => text.push('>'),
-                        "quot" => text.push('"'),
-                        "apos" => text.push('\''),
-                        _ => {}
-                    }
-                }
+                let character = match reference.resolve_char_ref() {
+                    Ok(Some(character)) => Some(character),
+                    _ => named_character(&reference),
+                };
+                self.text.extend(character);
             }
             Event::End(_) => {
-                let Some(name) = open.pop() else {
-                    return Err(DAMAGED);
-                };
-                let value = std::mem::take(&mut text);
-                let inside = |parent: &str| open.iter().any(|n| n == parent);
-                match name.as_str() {
-                    "wp:wxr_version" => is_wordpress = true,
-
-                    // The site, directly inside <channel>.
-                    "title" if open.len() == 2 => export.site_title = value.trim().into(),
-                    "link" if open.len() == 2 && export.site_url.is_empty() => {
-                        export.site_url = value.trim().into()
-                    }
-                    "wp:base_blog_url" => export.site_url = value.trim().into(),
-
-                    // People.
-                    "wp:author_login" => author.login = value.trim().into(),
-                    "wp:author_email" => author.email = value.trim().into(),
-                    "wp:author_display_name" => author.name = value.trim().into(),
-                    "wp:author" => export.authors.push(std::mem::take(&mut author)),
-
-                    // A comment, inside an item.
-                    "wp:comment_id" => comment.wordpress_id = value.trim().parse().unwrap_or(0),
-                    "wp:comment_parent" => comment.parent_id = value.trim().parse().unwrap_or(0),
-                    "wp:comment_author" => comment.author = value.trim().into(),
-                    "wp:comment_author_email" => comment.email = value.trim().into(),
-                    "wp:comment_date_gmt" => comment.date_utc = value.trim().into(),
-                    "wp:comment_content" => comment.content = value,
-                    "wp:comment_approved" => comment.approved = value.trim() == "1",
-                    "wp:comment_type" => comment.kind = value.trim().into(),
-                    "wp:comment" => item.comments.push(std::mem::take(&mut comment)),
-
-                    // Extra values on an item; only the cover image is used.
-                    "wp:meta_key" => meta_key = value.trim().into(),
-                    "wp:meta_value" if meta_key == "_thumbnail_id" => {
-                        item.cover_id = value.trim().parse().ok()
-                    }
-
-                    // The item itself.
-                    "title" if inside("item") => item.title = value.trim().into(),
-                    "link" if inside("item") => item.link = value.trim().into(),
-                    "wp:post_id" => item.wordpress_id = value.trim().parse().unwrap_or(0),
-                    "wp:post_type" => item.kind = value.trim().into(),
-                    "wp:status" => item.status = value.trim().into(),
-                    "wp:post_name" => item.slug = value.trim().into(),
-                    "content:encoded" => item.content = value,
-                    "excerpt:encoded" => item.excerpt = value,
-                    "wp:post_date_gmt" => item.date_utc = value.trim().into(),
-                    "wp:post_date" => item.date_local = value.trim().into(),
-                    "dc:creator" => item.author_login = value.trim().into(),
-                    "wp:attachment_url" => item.attachment_url = value.trim().into(),
-                    "category" if in_term.is_some() => {
-                        let list = match in_term.take() {
-                            Some(Term::Category) => &mut item.categories,
-                            _ => &mut item.tags,
-                        };
-                        let name = value.trim().to_string();
-                        if !name.is_empty() && !list.contains(&name) {
-                            list.push(name);
-                        }
-                    }
-                    "item" => export.items.push(std::mem::take(&mut item)),
-                    _ => {}
-                }
+                let name = self.open.pop().ok_or(ImportError::Damaged)?;
+                let value = std::mem::take(&mut self.text);
+                self.close(&name, value);
             }
-            Event::Eof => break,
             _ => {}
         }
-        buffer.clear();
+        Ok(())
     }
 
-    if !is_wordpress {
-        return Err(NOT_WORDPRESS);
+    fn is_inside(&self, parent: &str) -> bool {
+        self.open.iter().any(|name| name == parent)
     }
-    if !open.is_empty() {
-        return Err(DAMAGED);
+
+    /// The element `name` ended; `value` is the text it held.
+    fn close(&mut self, name: &str, value: String) {
+        match name {
+            "wp:wxr_version" => self.is_wordpress = true,
+
+            // The site, directly inside <channel>.
+            "title" if self.open.len() == 2 => self.export.site_title = value.trim().into(),
+            "link" if self.open.len() == 2 && self.export.site_url.is_empty() => {
+                self.export.site_url = value.trim().into();
+            }
+            "wp:base_blog_url" => self.export.site_url = value.trim().into(),
+
+            // People.
+            "wp:author_login" => self.author.login = value.trim().into(),
+            "wp:author_email" => self.author.email = value.trim().into(),
+            "wp:author_display_name" => self.author.name = value.trim().into(),
+            "wp:author" => self.export.authors.push(std::mem::take(&mut self.author)),
+
+            // A comment, inside an item.
+            "wp:comment_id" => self.comment.wordpress_id = value.trim().parse().unwrap_or(0),
+            "wp:comment_parent" => self.comment.parent_id = value.trim().parse().unwrap_or(0),
+            "wp:comment_author" => self.comment.author = value.trim().into(),
+            "wp:comment_author_email" => self.comment.email = value.trim().into(),
+            "wp:comment_date_gmt" => self.comment.date_utc = value.trim().into(),
+            "wp:comment_content" => self.comment.content = value,
+            "wp:comment_approved" => self.comment.approved = value.trim() == "1",
+            "wp:comment_type" => self.comment.kind = value.trim().into(),
+            "wp:comment" => self.item.comments.push(std::mem::take(&mut self.comment)),
+
+            // Extra values on an item; only the cover image is used.
+            "wp:meta_key" => self.meta_key = value.trim().into(),
+            "wp:meta_value" if self.meta_key == "_thumbnail_id" => {
+                self.item.cover_id = value.trim().parse().ok();
+            }
+
+            // The item itself.
+            "title" if self.is_inside("item") => self.item.title = value.trim().into(),
+            "link" if self.is_inside("item") => self.item.link = value.trim().into(),
+            "wp:post_id" => self.item.wordpress_id = value.trim().parse().unwrap_or(0),
+            "wp:post_type" => self.item.kind = value.trim().into(),
+            "wp:status" => self.item.status = value.trim().into(),
+            "wp:post_name" => self.item.slug = value.trim().into(),
+            "content:encoded" => self.item.content = value,
+            "excerpt:encoded" => self.item.excerpt = value,
+            "wp:post_date_gmt" => self.item.date_utc = value.trim().into(),
+            "wp:post_date" => self.item.date_local = value.trim().into(),
+            "dc:creator" => self.item.author_login = value.trim().into(),
+            "wp:attachment_url" => self.item.attachment_url = value.trim().into(),
+            "category" if self.in_term.is_some() => {
+                let list = match self.in_term.take() {
+                    Some(Term::Category) => &mut self.item.categories,
+                    _ => &mut self.item.tags,
+                };
+                let name = value.trim().to_string();
+                if !name.is_empty() && !list.contains(&name) {
+                    list.push(name);
+                }
+            }
+            "item" => self.export.items.push(std::mem::take(&mut self.item)),
+            _ => {}
+        }
     }
-    Ok(export)
+}
+
+/// XML's five named characters.
+fn named_character(name: &str) -> Option<char> {
+    match name {
+        "amp" => Some('&'),
+        "lt" => Some('<'),
+        "gt" => Some('>'),
+        "quot" => Some('"'),
+        "apos" => Some('\''),
+        _ => None,
+    }
 }
 
 /// Remove the block editor's markers (`<!-- wp:paragraph -->`), which only
 /// WordPress understands, so the post reads cleanly in Bloogla's editor.
-pub fn without_block_markers(content: &str) -> String {
+pub fn strip_block_markers(content: &str) -> String {
     let mut out = String::with_capacity(content.len());
     let mut rest = content;
     loop {
@@ -356,7 +376,7 @@ pub mod tests {
         assert_eq!(post.comments.len(), 1);
         assert!(post.comments[0].approved);
         assert_eq!(post.comments[0].content, "Lovely!");
-        assert_eq!(without_block_markers(&post.content), "<p>Bake it.</p>");
+        assert_eq!(strip_block_markers(&post.content), "<p>Bake it.</p>");
 
         let image = &export.items[1];
         assert_eq!(image.kind, "attachment");
@@ -367,12 +387,15 @@ pub mod tests {
     fn other_files_are_refused_with_a_clear_message() {
         assert_eq!(
             read(b"<html><body>Hi</body></html>").unwrap_err(),
-            NOT_WORDPRESS
+            ImportError::NotWordPress
         );
-        assert_eq!(read(b"not xml at all <<<").unwrap_err(), NOT_WORDPRESS);
-        assert_eq!(read(b"").unwrap_err(), NOT_WORDPRESS);
+        assert_eq!(
+            read(b"not xml at all <<<").unwrap_err(),
+            ImportError::NotWordPress
+        );
+        assert_eq!(read(b"").unwrap_err(), ImportError::NotWordPress);
         // A real export, cut off in the middle.
         let cut = &SAMPLE[..SAMPLE.len() / 2];
-        assert_eq!(read(cut.as_bytes()).unwrap_err(), DAMAGED);
+        assert_eq!(read(cut.as_bytes()).unwrap_err(), ImportError::Damaged);
     }
 }

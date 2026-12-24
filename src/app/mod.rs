@@ -4,7 +4,7 @@
 //! - `cloudflare`: Cloudflare's addresses, to find visitors' own behind it
 //! - `config`: settings read from `BLOOGLA_*` environment variables
 //! - `state`: `AppState`, what every request handler can reach
-//! - `models`: shared data types (Post, Tag, Role, CurrentUser...)
+//! - `models`: shared data types (Post, Tag, Role, `CurrentUser`...)
 //! - `security`: password hashing, random tokens
 //! - `secrets`: encrypting secrets stored in the database (key in data/secret.key)
 //! - `totp`: two-factor login codes from authenticator apps

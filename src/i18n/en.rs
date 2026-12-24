@@ -1,6 +1,6 @@
 //! English: the language the interface is written in, so it needs no translations.
 
-use super::{singular_if_one, Language};
+use super::{Language, singular_if_one};
 
 pub const LANGUAGE: Language = Language {
     code: "en",

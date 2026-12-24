@@ -4,27 +4,63 @@
 //! file and shows what's in it, without changing anything; [`start`] then
 //! saves a backup of the site and brings the posts, pages, tags, images
 //! and comments in, in the background, so a big site can take its time.
-//! The screen asks [`now`] for the progress and, at the end, the report.
+//! The screen asks [`view`] for the progress and, at the end, the report.
 
 pub mod images;
 pub mod wordpress;
 
+use std::collections::HashMap;
+use std::fmt;
+use std::path::Path;
+use std::sync::Mutex;
+
+use images::DownloadError;
+use wordpress::{Export, Item};
+
+use super::backup::write_backup_before;
 use crate::app::state::AppState;
-use crate::content::text::{short_summary, slugify, url_decode};
+use crate::content::text::{normalize_summary, slugify, url_decode};
 use crate::db::comments::{self, NewComment};
 use crate::db::posts::{self, ImportedPost};
 use crate::db::{categories, tags, users};
-use std::collections::HashMap;
-use std::path::Path;
-use std::sync::Mutex;
-use wordpress::{Export, Item};
 
 /// The largest export file accepted. Exports hold text, not images, so even
 /// big sites stay well below this.
 pub const MAX_FILE_BYTES: u64 = 200 << 20;
 
-pub const BUSY: &str = "An import is already running. Wait for it to finish.";
-pub const CHECK_AGAIN: &str = "Check the file again first.";
+/// Why a file wasn't checked or imported.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImportError {
+    Busy,
+    CheckAgain,
+    NotWordPress,
+    Damaged,
+}
+
+impl ImportError {
+    /// The sentence people see (English; translate it before showing it).
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::Busy => "An import is already running. Wait for it to finish.",
+            Self::CheckAgain => "Check the file again first.",
+            Self::NotWordPress => {
+                "The file is not a WordPress export. In WordPress, use Tools → Export."
+            }
+            Self::Damaged => {
+                "The file is damaged or incomplete. Export it from WordPress again and try once more."
+            }
+        }
+    }
+}
+
+impl fmt::Display for ImportError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.message())
+    }
+}
+
+impl std::error::Error for ImportError {}
+
 const BACKUP_FAILED: &str = "Couldn't save a backup of your site as it is now, so nothing was imported. Check that there's enough free disk space, then try again.";
 
 /// Where the import is. There's one for the whole site.
@@ -146,11 +182,11 @@ pub struct FailedImage {
     /// The address without `https://`, shorter to read.
     pub address: String,
     /// One of the reasons in [`images`] (English).
-    pub reason: &'static str,
+    pub reason: DownloadError,
 }
 
 /// The stage, for the screen.
-pub fn now() -> View {
+pub fn view() -> View {
     match &*stage() {
         Stage::Idle => View::Idle,
         Stage::Checked(checked) => View::Checked(checked.summary.clone()),
@@ -164,7 +200,7 @@ fn stage() -> std::sync::MutexGuard<'static, Stage> {
     // is still fine to use.
     STAGE
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Whether an import is running (then nothing else may start).
@@ -182,16 +218,16 @@ pub fn reset() {
 
 /// Step 1: read the export file at `file` and see what's in it and what it
 /// would do here. Nothing changes on the site.
-pub async fn check(state: &AppState, file: &Path) -> Result<(), &'static str> {
+pub async fn check(state: &AppState, file: &Path) -> Result<(), ImportError> {
     if is_running() {
-        return Err(BUSY);
+        return Err(ImportError::Busy);
     }
     let bytes = tokio::fs::read(file)
         .await
-        .map_err(|_| wordpress::NOT_WORDPRESS)?;
+        .map_err(|_| ImportError::NotWordPress)?;
     let export = tokio::task::spawn_blocking(move || wordpress::read(&bytes))
         .await
-        .map_err(|_| wordpress::DAMAGED)??;
+        .map_err(|_| ImportError::Damaged)??;
     let summary = summarize(state, &export).await;
     *stage() = Stage::Checked(Box::new(Checked { export, summary }));
     Ok(())
@@ -228,22 +264,22 @@ fn slug_for(item: &Item) -> String {
 
 /// The site an export comes from, like `ayseskitchen.com`.
 fn site_of(export: &Export) -> String {
-    images::site_of(&export.site_url).unwrap_or_default()
+    images::host_of(&export.site_url).unwrap_or_default()
 }
 
 /// Every image on the old site a post shows: in its text, and its cover.
-fn images_of<'a>(item: &'a Item, covers: &'a HashMap<i64, String>) -> Vec<String> {
+fn image_urls<'a>(item: &'a Item, covers: &'a HashMap<i64, String>) -> Vec<String> {
     let mut found = images::find(&item.content);
-    if let Some(cover) = item.cover_id.and_then(|id| covers.get(&id)) {
-        if !found.contains(cover) {
-            found.push(cover.clone());
-        }
+    if let Some(cover) = item.cover_id.and_then(|id| covers.get(&id))
+        && !found.contains(cover)
+    {
+        found.push(cover.clone());
     }
     found
 }
 
 /// The addresses of uploaded images, by their WordPress id.
-fn covers(export: &Export) -> HashMap<i64, String> {
+fn cover_urls(export: &Export) -> HashMap<i64, String> {
     export
         .items
         .iter()
@@ -254,7 +290,7 @@ fn covers(export: &Export) -> HashMap<i64, String> {
 
 async fn summarize(state: &AppState, export: &Export) -> Summary {
     let site = site_of(export);
-    let covers = covers(export);
+    let covers = cover_urls(export);
     let mut summary = Summary {
         site_title: export.site_title.clone(),
         site: site.clone(),
@@ -279,7 +315,7 @@ async fn summarize(state: &AppState, export: &Export) -> Summary {
             summary.posts += 1;
         }
         if summary.example_address.is_none() && !item.link.is_empty() {
-            summary.example_address = Some(without_scheme(&item.link));
+            summary.example_address = Some(strip_scheme(&item.link));
         }
         *posts_by_login.entry(&item.author_login).or_default() += 1;
         for tag in &item.tags {
@@ -292,10 +328,14 @@ async fn summarize(state: &AppState, export: &Export) -> Summary {
                 category_names.push(category);
             }
         }
-        summary.comments += item.comments.iter().filter(|c| brings(c)).count() as i64;
-        for url in images_of(item, &covers) {
+        summary.comments += item
+            .comments
+            .iter()
+            .filter(|c| should_import_comment(c))
+            .count() as i64;
+        for url in image_urls(item, &covers) {
             let full = images::full_size(&url);
-            if images::site_of(&url).as_deref() == Some(site.as_str())
+            if images::host_of(&url).as_deref() == Some(site.as_str())
                 && !images_on_site.contains(&full)
             {
                 images_on_site.push(full);
@@ -314,7 +354,7 @@ async fn summarize(state: &AppState, export: &Export) -> Summary {
         if posts == 0 {
             continue;
         }
-        let found = users::name_by_email(&state.pool, &author.email).await;
+        let found = users::find_name_by_email(&state.pool, &author.email).await;
         summary.authors.push(AuthorMatch {
             name: if author.name.is_empty() {
                 author.login.clone()
@@ -342,11 +382,11 @@ async fn is_taken(state: &AppState, slug: &str) -> bool {
 }
 
 /// Comments that come along: approved ones, not links from other sites.
-fn brings(comment: &wordpress::Comment) -> bool {
+fn should_import_comment(comment: &wordpress::Comment) -> bool {
     comment.approved && matches!(comment.kind.as_str(), "" | "comment")
 }
 
-fn without_scheme(url: &str) -> String {
+fn strip_scheme(url: &str) -> String {
     url.split_once("://")
         .map_or(url, |(_, rest)| rest)
         .to_string()
@@ -359,12 +399,12 @@ pub fn start(
     owner_id: i64,
     copy_images: bool,
     bring_comments: bool,
-) -> Result<(), &'static str> {
+) -> Result<(), ImportError> {
     let checked = {
-        let mut stage = stage();
-        match std::mem::take(&mut *stage) {
+        let mut current = stage();
+        match std::mem::take(&mut *current) {
             Stage::Checked(checked) => {
-                *stage = Stage::Running(Progress {
+                *current = Stage::Running(Progress {
                     site_title: checked.summary.site_title.clone(),
                     copy_images,
                     bring_comments,
@@ -374,11 +414,11 @@ pub fn start(
             }
             other => {
                 let error = if matches!(other, Stage::Running(_)) {
-                    BUSY
+                    ImportError::Busy
                 } else {
-                    CHECK_AGAIN
+                    ImportError::CheckAgain
                 };
-                *stage = other;
+                *current = other;
                 return Err(error);
             }
         }
@@ -430,16 +470,7 @@ async fn run(
     };
 
     // A backup first, like before a restore: this is the way back.
-    let folder = &state.config.folder;
-    let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S");
-    let safety = folder
-        .join(super::backup::BACKUP_DIR)
-        .join(format!("before-import-{stamp}.zip"));
-    let saved = match safety.parent().map(std::fs::create_dir_all) {
-        Some(Err(e)) => Err(e.to_string()),
-        _ => super::backup::write_backup(&state.pool, &folder.join("uploads"), &safety).await,
-    };
-    if let Err(e) = saved {
+    if let Err(e) = write_backup_before("import", &state.pool, &state.config.folder).await {
         tracing::error!("Import stopped, the safety backup failed: {e}");
         report.error = Some(BACKUP_FAILED);
         return report;
@@ -447,8 +478,8 @@ async fn run(
 
     // Posts, pages and their categories and tags.
     progress(|p| p.step = Step::Posts);
-    let authors = authors_here(state, &export, owner_id).await;
-    let covers = covers(&export);
+    let authors = match_authors(state, &export, owner_id).await;
+    let covers = cover_urls(&export);
     let mut imported: Vec<Imported> = Vec::new();
     let mut tag_names: Vec<String> = Vec::new();
     let mut category_names: Vec<String> = Vec::new();
@@ -491,7 +522,7 @@ async fn run(
                 imported.push(Imported {
                     id,
                     item,
-                    content: wordpress::without_block_markers(&item.content),
+                    content: wordpress::strip_block_markers(&item.content),
                 });
             }
             Err(e) => {
@@ -517,26 +548,38 @@ async fn run(
 
     if bring_comments {
         progress(|p| p.step = Step::Comments);
-        for post in &imported {
-            // Replies find the comment they answer by its WordPress id.
-            let mut ids_here = HashMap::new();
-            for comment in post.item.comments.iter().filter(|c| brings(c)) {
-                let parent = ids_here.get(&comment.parent_id).copied();
-                if let Some(id) = insert_comment(state, post.id, parent, comment).await {
-                    ids_here.insert(comment.wordpress_id, id);
-                    report.comments += 1;
-                }
-            }
-        }
+        report.comments = import_comments(state, &imported).await;
     }
     report
 }
 
+/// Save the comments of the imported posts. Gives back how many.
+async fn import_comments(state: &AppState, imported: &[Imported<'_>]) -> i64 {
+    let mut count = 0;
+    for post in imported {
+        // Replies find the comment they answer by its WordPress id.
+        let mut ids_here = HashMap::new();
+        for comment in post
+            .item
+            .comments
+            .iter()
+            .filter(|c| should_import_comment(c))
+        {
+            let parent = ids_here.get(&comment.parent_id).copied();
+            if let Some(id) = insert_comment(state, post.id, parent, comment).await {
+                ids_here.insert(comment.wordpress_id, id);
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
 /// The people here, by their WordPress user name: matched by email.
-async fn authors_here(state: &AppState, export: &Export, owner_id: i64) -> HashMap<String, i64> {
+async fn match_authors(state: &AppState, export: &Export, owner_id: i64) -> HashMap<String, i64> {
     let mut here = HashMap::new();
     for author in &export.authors {
-        let id = users::id_by_email(&state.pool, &author.email).await;
+        let id = users::find_id_by_email(&state.pool, &author.email).await;
         here.insert(author.login.clone(), id.unwrap_or(owner_id));
     }
     here
@@ -555,8 +598,8 @@ async fn insert_post(
     } else {
         item.title.trim().to_string()
     };
-    let content = wordpress::without_block_markers(&item.content);
-    let summary = short_summary(&crate::content::markdown::to_plain_text(&item.excerpt));
+    let content = wordpress::strip_block_markers(&item.content);
+    let summary = normalize_summary(&crate::content::markdown::to_plain_text(&item.excerpt));
     let new_post = ImportedPost {
         title: &title,
         slug,
@@ -570,9 +613,9 @@ async fn insert_post(
     };
     let id = posts::add_imported(&state.pool, &new_post).await?;
 
-    let category_ids = categories::ids_for_names(&state.pool, &item.categories).await;
+    let category_ids = categories::find_or_create_ids(&state.pool, &item.categories).await;
     let mut tx = state.pool.begin().await?;
-    let tag_ids = tags::with_new(&mut tx, &[], &[item.tags.join(",")]).await?;
+    let tag_ids = tags::create_missing(&mut tx, &[], &[item.tags.join(",")]).await?;
     tags::set_for_post(&mut tx, id, &tag_ids).await?;
     categories::set_for_post(&mut tx, id, &category_ids).await?;
     tx.commit().await?;
@@ -613,7 +656,7 @@ async fn insert_comment(
     };
     let date = chrono::NaiveDateTime::parse_from_str(&comment.date_utc, "%Y-%m-%d %H:%M:%S")
         .unwrap_or_else(|_| chrono::Utc::now().naive_utc());
-    let saved = comments::add(
+    let saved = comments::create(
         &state.pool,
         &NewComment {
             post_id,
@@ -643,19 +686,19 @@ async fn copy_all_images(
     let mut wanted: Vec<String> = Vec::new();
     let mut addresses: HashMap<String, Vec<String>> = HashMap::new();
     for post in imported.iter() {
-        for url in images_of(post.item, covers) {
+        for url in image_urls(post.item, covers) {
             let full = images::full_size(&url);
-            if images::site_of(&url).as_deref() != Some(site) {
+            if images::host_of(&url).as_deref() != Some(site) {
                 // On another site: not copied, but said so once.
                 if !report
                     .failed_images
                     .iter()
-                    .any(|f| f.address == without_scheme(&url))
+                    .any(|f| f.address == strip_scheme(&url))
                 {
                     report.failed_images.push(FailedImage {
                         post: post.item.title.clone(),
-                        address: without_scheme(&url),
-                        reason: images::OTHER_SITE,
+                        address: strip_scheme(&url),
+                        reason: DownloadError::OtherSite,
                     });
                 }
                 continue;
@@ -673,15 +716,15 @@ async fn copy_all_images(
     progress(|p| p.images_total = total);
 
     // Download each one: the full size first, else the size a post used.
-    let mut copies: HashMap<String, Result<String, &'static str>> = HashMap::new();
+    let mut copies: HashMap<String, Result<String, DownloadError>> = HashMap::new();
     for (done, full) in wanted.iter().enumerate() {
         let mut tries = vec![full.clone()];
         let used = addresses.get(full).map(Vec::as_slice).unwrap_or_default();
         tries.extend(used.iter().filter(|a| *a != full).cloned());
-        let mut result = Err(images::UNREACHABLE);
+        let mut result = Err(DownloadError::Unreachable);
         for address in tries {
             result = copy_image(state, &address).await;
-            if result != Err(images::NOT_FOUND) {
+            if result != Err(DownloadError::NotFound) {
                 break;
             }
         }
@@ -697,7 +740,7 @@ async fn copy_all_images(
         let mut replace: Vec<(String, String)> = Vec::new();
         let mut cover = None;
         let cover_url = post.item.cover_id.and_then(|id| covers.get(&id));
-        for url in images_of(post.item, covers) {
+        for url in image_urls(post.item, covers) {
             let full = images::full_size(&url);
             match copies.get(&full) {
                 Some(Ok(copy)) => {
@@ -710,30 +753,30 @@ async fn copy_all_images(
                     if cover_url == Some(&url) {
                         cover = Some(url.clone());
                     }
-                    let address = without_scheme(&full);
+                    let address = strip_scheme(&full);
                     if !report.failed_images.iter().any(|f| f.address == address) {
                         report.failed_images.push(FailedImage {
                             post: post.item.title.clone(),
                             address,
-                            reason,
+                            reason: *reason,
                         });
                     }
                 }
                 None => {}
             }
         }
-        post.content = images::point_to_copies(&post.content, &replace);
+        post.content = images::replace_image_urls(&post.content, &replace);
         posts::set_content_and_cover(&state.pool, post.id, &post.content, cover.as_deref()).await;
     }
 }
 
 /// Download one image and add it to Media. Gives back its new address.
-async fn copy_image(state: &AppState, url: &str) -> Result<String, &'static str> {
+async fn copy_image(state: &AppState, url: &str) -> Result<String, DownloadError> {
     let max = crate::services::images::MAX_UPLOAD_BYTES as u64;
     let address = url.to_string();
     let bytes = tokio::task::spawn_blocking(move || images::download(&address, max))
         .await
-        .map_err(|_| images::UNREACHABLE)??;
+        .map_err(|_| DownloadError::Unreachable)??;
     let name = url
         .split(['?', '#'])
         .next()
@@ -741,6 +784,6 @@ async fn copy_image(state: &AppState, url: &str) -> Result<String, &'static str>
         .unwrap_or("image");
     let filename = crate::services::images::add_image(state, &url_decode(name), bytes)
         .await
-        .map_err(|_| images::NOT_IMAGE)?;
+        .map_err(|_| DownloadError::NotAnImage)?;
     Ok(format!("/uploads/{filename}"))
 }

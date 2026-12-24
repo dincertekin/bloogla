@@ -1,10 +1,11 @@
 //! Reader comments: saving them, the moderation queue and the approved ones
 //! shown under each post.
 
-use crate::db::or_log;
+use std::collections::HashMap;
 
 use sqlx::SqlitePool;
-use std::collections::HashMap;
+
+use crate::db::unwrap_or_log;
 
 /// A comment as stored.
 #[derive(sqlx::FromRow)]
@@ -52,7 +53,7 @@ const NOT_IN_TRASH: &str = "post_id NOT IN (SELECT id FROM posts WHERE trashed_a
 
 /// How many comments have each status (`pending`, `approved`, `spam`).
 pub async fn count_by_status(pool: &SqlitePool) -> HashMap<String, i64> {
-    or_log(
+    unwrap_or_log(
         sqlx::query_as(&format!(
             "SELECT status, COUNT(*) FROM comments WHERE {NOT_IN_TRASH} GROUP BY status"
         ))
@@ -65,8 +66,8 @@ pub async fn count_by_status(pool: &SqlitePool) -> HashMap<String, i64> {
 }
 
 /// How many comments wait for approval (the number on the menu badge).
-pub async fn count_waiting(pool: &SqlitePool) -> i64 {
-    or_log(
+pub async fn count_pending(pool: &SqlitePool) -> i64 {
+    unwrap_or_log(
         sqlx::query_scalar(&format!(
             "SELECT COUNT(*) FROM comments WHERE status = 'pending' AND {NOT_IN_TRASH}"
         ))
@@ -77,8 +78,8 @@ pub async fn count_waiting(pool: &SqlitePool) -> i64 {
 }
 
 /// The newest 200 comments with this status, for the moderation screen.
-pub async fn queue(pool: &SqlitePool, status: &str) -> Vec<QueuedComment> {
-    or_log(
+pub async fn list_by_status(pool: &SqlitePool, status: &str) -> Vec<QueuedComment> {
+    unwrap_or_log(
         sqlx::query_as(
             "SELECT c.id, c.author_name, c.author_email, c.content, c.created_at,
                     p.title AS post_title, p.slug,
@@ -94,8 +95,8 @@ pub async fn queue(pool: &SqlitePool, status: &str) -> Vec<QueuedComment> {
 }
 
 /// Approved comments on one post, oldest first.
-pub async fn approved_on(pool: &SqlitePool, post_id: i64) -> Vec<Comment> {
-    or_log(
+pub async fn list_approved_for_post(pool: &SqlitePool, post_id: i64) -> Vec<Comment> {
+    unwrap_or_log(
         sqlx::query_as(
             "SELECT id, post_id, author_name, author_email, content, created_at, parent_id FROM comments
              WHERE post_id = ? AND status = 'approved' ORDER BY id",
@@ -108,8 +109,8 @@ pub async fn approved_on(pool: &SqlitePool, post_id: i64) -> Vec<Comment> {
 }
 
 /// Every approved comment, oldest first (for the export).
-pub async fn all_approved(pool: &SqlitePool) -> Vec<Comment> {
-    or_log(
+pub async fn list_approved(pool: &SqlitePool) -> Vec<Comment> {
+    unwrap_or_log(
         sqlx::query_as(
             "SELECT id, post_id, author_name, author_email, content, created_at, parent_id FROM comments
              WHERE status = 'approved' ORDER BY created_at",
@@ -121,7 +122,7 @@ pub async fn all_approved(pool: &SqlitePool) -> Vec<Comment> {
 }
 
 /// Save a comment and return its id.
-pub async fn add(pool: &SqlitePool, comment: &NewComment<'_>) -> Result<i64, sqlx::Error> {
+pub async fn create(pool: &SqlitePool, comment: &NewComment<'_>) -> Result<i64, sqlx::Error> {
     let result = sqlx::query(
         "INSERT INTO comments (post_id, author_name, author_email, content, status, created_at,
                                parent_id)
@@ -141,7 +142,7 @@ pub async fn add(pool: &SqlitePool, comment: &NewComment<'_>) -> Result<i64, sql
 
 /// Whether `id` is an approved comment on this post (one readers can answer).
 pub async fn is_approved_on(pool: &SqlitePool, id: i64, post_id: i64) -> bool {
-    or_log(
+    unwrap_or_log(
         sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM comments
                            WHERE id = ? AND post_id = ? AND status = 'approved')",

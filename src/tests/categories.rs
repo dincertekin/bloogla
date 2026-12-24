@@ -1,7 +1,8 @@
 //! Categories: the site's sections, set up by editors and picked by writers.
 
-use super::{TestSite, ADMIN_EMAIL};
 use axum::http::StatusCode;
+
+use super::{ADMIN_EMAIL, TestSite};
 
 /// Add a category in Admin → Categories and give back its id.
 async fn add_category(site: &mut TestSite, name: &str) -> String {
@@ -132,11 +133,12 @@ async fn authors_pick_categories_but_only_editors_change_the_list() {
 
     write_in(&mut site, "My first story", "published", &news).await;
     site.new_visitor();
-    assert!(site
-        .get("/category/news")
-        .await
-        .body
-        .contains("My first story"));
+    assert!(
+        site.get("/category/news")
+            .await
+            .body
+            .contains("My first story")
+    );
 }
 
 #[tokio::test]

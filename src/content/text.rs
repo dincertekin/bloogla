@@ -1,8 +1,9 @@
 //! Small text helpers: slugs, URL encoding, escaping and dates.
 
-use crate::i18n::Lang;
 use chrono::NaiveDateTime;
 use chrono_tz::Tz;
+
+use crate::i18n::Lang;
 
 /// Convert a string into a URL-friendly slug.
 ///
@@ -49,7 +50,7 @@ fn transliterate(c: char) -> &'static str {
         'a'..='z' | '0'..='9' => {
             const ASCII: &str = "abcdefghijklmnopqrstuvwxyz0123456789";
             let i = ASCII.find(c).unwrap_or(0);
-            &ASCII[i..i + 1]
+            &ASCII[i..=i]
         }
         'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' => "a",
         'ç' | 'ć' | 'č' => "c",
@@ -197,16 +198,17 @@ pub fn display_date(lang: Lang, tz: Tz, raw_date: &str) -> String {
 /// Format a stored timestamp with its time, in the site's time zone:
 /// `Oct 2, 14:30` / `2 Eki, 14:30`.
 pub fn display_datetime(lang: Lang, tz: Tz, raw_date: &str) -> String {
-    parse_datetime(raw_date)
-        .map(|dt| {
+    parse_datetime(raw_date).map_or_else(
+        || raw_date.to_string(),
+        |dt| {
             let local = to_local(dt, tz);
             format!(
                 "{}, {}",
                 lang.day_month(local.date()),
                 local.format("%H:%M")
             )
-        })
-        .unwrap_or_else(|| raw_date.to_string())
+        },
+    )
 }
 
 /// Stored date → `datetime-local` input value in the site's time zone
@@ -220,9 +222,7 @@ pub fn to_datetime_local(tz: Tz, raw_date: &str) -> String {
 
 /// Stored UTC date → RFC 2822, for RSS.
 pub fn to_rfc2822(raw_date: &str) -> String {
-    parse_datetime(raw_date)
-        .map(|dt| dt.and_utc().to_rfc2822())
-        .unwrap_or_else(|| raw_date.to_string())
+    parse_datetime(raw_date).map_or_else(|| raw_date.to_string(), |dt| dt.and_utc().to_rfc2822())
 }
 
 /// Stored UTC date → ISO 8601 (`2026-10-02T14:30:00Z`), for SEO and feeds.
@@ -231,7 +231,7 @@ pub fn to_iso8601(raw_date: &str) -> String {
 }
 
 /// Text on one line, without line breaks or extra spaces.
-pub fn one_line(text: &str) -> String {
+pub fn collapse_whitespace(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -239,14 +239,17 @@ pub fn one_line(text: &str) -> String {
 const SUMMARY_CHARS: usize = 300;
 
 /// A post's summary as it's saved: one line, not too long.
-pub fn short_summary(text: &str) -> String {
-    one_line(text).chars().take(SUMMARY_CHARS).collect()
+pub fn normalize_summary(text: &str) -> String {
+    collapse_whitespace(text)
+        .chars()
+        .take(SUMMARY_CHARS)
+        .collect()
 }
 
 /// Whether `value` can be used as a picture's address: one on this site
 /// (from Media) or an `https://` one, without characters that could end the
 /// attribute or style it's put in.
-pub fn is_image_address(value: &str) -> bool {
+pub fn is_image_url(value: &str) -> bool {
     !value.contains(['"', '\'', '<', '>', '(', ')', ' ', '\\'])
         && (value.starts_with('/') || value.starts_with("https://"))
 }

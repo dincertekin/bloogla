@@ -1,8 +1,8 @@
 //! Messages that visitors send with the contact form.
 
-use crate::db::or_log;
-
 use sqlx::SqlitePool;
+
+use crate::db::unwrap_or_log;
 
 /// A message with the page its form is on (empty if that page is gone).
 #[derive(sqlx::FromRow)]
@@ -20,8 +20,8 @@ pub struct Message {
 }
 
 /// Every message, newest first.
-pub async fn all(pool: &SqlitePool) -> Vec<Message> {
-    or_log(
+pub async fn list(pool: &SqlitePool) -> Vec<Message> {
+    unwrap_or_log(
         sqlx::query_as(
             "SELECT m.id, m.name, m.email, m.message, m.created_at, m.read_at,
                     p.title, p.slug, p.is_page
@@ -36,7 +36,7 @@ pub async fn all(pool: &SqlitePool) -> Vec<Message> {
 
 /// How many messages nobody has read yet (the number on the menu badge).
 pub async fn count_unread(pool: &SqlitePool) -> i64 {
-    or_log(
+    unwrap_or_log(
         sqlx::query_scalar("SELECT COUNT(*) FROM messages WHERE read_at IS NULL")
             .fetch_one(pool)
             .await,
@@ -46,7 +46,7 @@ pub async fn count_unread(pool: &SqlitePool) -> i64 {
 
 /// Mark every message as read.
 pub async fn mark_all_read(pool: &SqlitePool) {
-    or_log(
+    unwrap_or_log(
         sqlx::query("UPDATE messages SET read_at = CURRENT_TIMESTAMP WHERE read_at IS NULL")
             .execute(pool)
             .await
@@ -56,7 +56,7 @@ pub async fn mark_all_read(pool: &SqlitePool) {
 }
 
 /// Save a message sent from the form on page `page_id`.
-pub async fn add(
+pub async fn create(
     pool: &SqlitePool,
     page_id: i64,
     name: &str,

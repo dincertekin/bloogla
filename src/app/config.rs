@@ -1,4 +1,7 @@
+//! Settings read from `BLOOGLA_*` environment variables when Bloogla starts.
+
 use std::env;
+use std::fmt;
 use std::net::IpAddr;
 use std::path::PathBuf;
 
@@ -42,23 +45,63 @@ impl Default for Config {
     }
 }
 
-fn parse_bool(name: &str, default: bool) -> Result<bool, String> {
-    match env::var(name).as_deref() {
-        Ok("1" | "true" | "yes") => Ok(true),
-        Ok("0" | "false" | "no") => Ok(false),
-        Err(_) => Ok(default),
-        Ok(v) => Err(format!("{name} must be true or false, got: {v}")),
+fn env_bool(name: &str, default: bool) -> Result<bool, ConfigError> {
+    let Ok(value) = env::var(name) else {
+        return Ok(default);
+    };
+    match value.as_str() {
+        "1" | "true" | "yes" => Ok(true),
+        "0" | "false" | "no" => Ok(false),
+        _ => Err(ConfigError::Bool {
+            name: name.to_string(),
+            value,
+        }),
     }
 }
 
-fn parse_port(name: &str, default: u16) -> Result<u16, String> {
+fn env_port(name: &str, default: u16) -> Result<u16, ConfigError> {
     match env::var(name) {
-        Ok(v) => v
-            .parse()
-            .map_err(|_| format!("{name} is not a valid port: {v}")),
+        Ok(value) => value.parse().map_err(|_| ConfigError::Port {
+            name: name.to_string(),
+            value,
+        }),
         Err(_) => Ok(default),
     }
 }
+
+/// A `BLOOGLA_*` variable with a value Bloogla can't use.
+#[derive(Debug)]
+pub enum ConfigError {
+    Bool { name: String, value: String },
+    Port { name: String, value: String },
+    Host(String),
+    Domain(String),
+    BaseUrl(String),
+}
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Bool { name, value } => {
+                write!(f, "{name} must be true or false, got: {value}")
+            }
+            Self::Port { name, value } => write!(f, "{name} is not a valid port: {value}"),
+            Self::Host(value) => {
+                write!(f, "BLOOGLA_HOST is not a valid IP address: {value}")
+            }
+            Self::Domain(value) => write!(
+                f,
+                "BLOOGLA_TLS_DOMAINS should list bare domains like example.com, got: {value}"
+            ),
+            Self::BaseUrl(value) => write!(
+                f,
+                "BLOOGLA_BASE_URL must start with http:// or https://, got: {value}"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ConfigError {}
 
 impl Config {
     /// Build the config from `BLOOGLA_*` environment variables, falling back to defaults.
@@ -71,13 +114,11 @@ impl Config {
     /// - `BLOOGLA_TLS_EMAIL`: contact for Let's Encrypt expiry notices
     /// - `BLOOGLA_TLS_STAGING`: `true` to test against Let's Encrypt staging
     /// - `BLOOGLA_HTTP_PORT`: port redirecting to HTTPS (default `80`)
-    pub fn from_env() -> Result<Self, String> {
+    pub fn from_env() -> Result<Self, ConfigError> {
         let defaults = Self::default();
 
         let host = match env::var("BLOOGLA_HOST") {
-            Ok(v) => v
-                .parse()
-                .map_err(|_| format!("BLOOGLA_HOST is not a valid IP address: {v}"))?,
+            Ok(value) => value.parse().map_err(|_| ConfigError::Host(value))?,
             Err(_) => defaults.host,
         };
 
@@ -91,9 +132,7 @@ impl Config {
             .iter()
             .find(|d| d.contains(['/', ':', ' ']) || !d.contains('.'))
         {
-            return Err(format!(
-                "BLOOGLA_TLS_DOMAINS should list bare domains like example.com, got: {bad}"
-            ));
+            return Err(ConfigError::Domain(bad.clone()));
         }
         let tls = if domains.is_empty() {
             None
@@ -102,17 +141,17 @@ impl Config {
                 email: env::var("BLOOGLA_TLS_EMAIL")
                     .ok()
                     .filter(|e| e.contains('@')),
-                staging: parse_bool("BLOOGLA_TLS_STAGING", false)?,
-                http_port: parse_port("BLOOGLA_HTTP_PORT", 80)?,
+                staging: env_bool("BLOOGLA_TLS_STAGING", false)?,
+                http_port: env_port("BLOOGLA_HTTP_PORT", 80)?,
                 domains,
             })
         };
 
-        let port = parse_port(
+        let port = env_port(
             "BLOOGLA_PORT",
             if tls.is_some() { 443 } else { defaults.port },
         )?;
-        let production = parse_bool("BLOOGLA_PRODUCTION", tls.is_some())?;
+        let production = env_bool("BLOOGLA_PRODUCTION", tls.is_some())?;
 
         let default_base_url = match &tls {
             Some(tls) => format!("https://{}", tls.domains[0]),
@@ -124,9 +163,7 @@ impl Config {
             .to_string();
 
         if !base_url.starts_with("http://") && !base_url.starts_with("https://") {
-            return Err(format!(
-                "BLOOGLA_BASE_URL must start with http:// or https://, got: {base_url}"
-            ));
+            return Err(ConfigError::BaseUrl(base_url));
         }
 
         Ok(Self {

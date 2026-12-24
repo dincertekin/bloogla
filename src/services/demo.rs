@@ -7,11 +7,11 @@
 //! completely, so real sites never get it. Tests leave it out of setup too
 //! (`src/tests/demo.rs` checks it on its own).
 
+use sqlx::SqlitePool;
+
 use crate::db::comments::{self, NewComment};
 use crate::db::posts::{self, ImportedPost};
 use crate::db::{messages, settings, tags};
-
-use sqlx::SqlitePool;
 
 /// One post or page. `days_ago` dates it (negative: scheduled for later).
 struct Demo {
@@ -166,6 +166,46 @@ pub async fn add(pool: &SqlitePool, owner_id: i64) {
     }
 }
 
+/// Readers' comments: the post's slug, the name, the text, the status and
+/// how many days ago.
+const COMMENTS: [(&str, &str, &str, &str, i64); 5] = [
+    (
+        "why-a-lighter-wordpress",
+        "Elif",
+        "I moved my recipe blog off WordPress last year for exactly this reason. Updating plugins every week was the only thing I did there.",
+        "approved",
+        118,
+    ),
+    (
+        "why-a-lighter-wordpress",
+        "Marius",
+        "One file I can copy to a server is very appealing. How big is it?",
+        "approved",
+        117,
+    ),
+    (
+        "learning-rust-by-shipping",
+        "Jonas",
+        "The part about reading the compiler errors slowly is so true. They're usually telling you exactly what to do.",
+        "approved",
+        94,
+    ),
+    (
+        "a-blog-that-doesnt-watch",
+        "Camille",
+        "Thank you for the part about not loading fonts from other servers. Most people don't know that tells someone you visited.",
+        "approved",
+        29,
+    ),
+    (
+        "backups-you-will-have",
+        "Deniz",
+        "Does the copy to storage include the pictures too, or only the database?",
+        "pending",
+        1,
+    ),
+];
+
 async fn add_everything(pool: &SqlitePool, owner_id: i64) -> Result<(), sqlx::Error> {
     let mut ids = std::collections::HashMap::new();
     for (demo, is_page) in PAGES
@@ -189,55 +229,18 @@ async fn add_everything(pool: &SqlitePool, owner_id: i64) -> Result<(), sqlx::Er
         )
         .await?;
         if !demo.tags.is_empty() {
-            let names: Vec<String> = demo.tags.iter().map(|t| t.to_string()).collect();
+            let names: Vec<String> = demo.tags.iter().map(ToString::to_string).collect();
             let mut connection = pool.acquire().await?;
-            let tag_ids = tags::with_new(&mut connection, &[], &names).await?;
+            let tag_ids = tags::create_missing(&mut connection, &[], &names).await?;
             tags::set_for_post(&mut connection, id, &tag_ids).await?;
         }
         ids.insert(demo.slug, id);
     }
 
     // A few readers' comments, and one waiting for approval.
-    let comments_to_add: [(&str, &str, &str, &str, i64); 5] = [
-        (
-            "why-a-lighter-wordpress",
-            "Elif",
-            "I moved my recipe blog off WordPress last year for exactly this reason. Updating plugins every week was the only thing I did there.",
-            "approved",
-            118,
-        ),
-        (
-            "why-a-lighter-wordpress",
-            "Marius",
-            "One file I can copy to a server is very appealing. How big is it?",
-            "approved",
-            117,
-        ),
-        (
-            "learning-rust-by-shipping",
-            "Jonas",
-            "The part about reading the compiler errors slowly is so true. They're usually telling you exactly what to do.",
-            "approved",
-            94,
-        ),
-        (
-            "a-blog-that-doesnt-watch",
-            "Camille",
-            "Thank you for the part about not loading fonts from other servers. Most people don't know that tells someone you visited.",
-            "approved",
-            29,
-        ),
-        (
-            "backups-you-will-have",
-            "Deniz",
-            "Does the copy to storage include the pictures too, or only the database?",
-            "pending",
-            1,
-        ),
-    ];
-    for (slug, name, text, status, days_ago) in comments_to_add {
+    for (slug, name, text, status, days_ago) in COMMENTS {
         if let Some(post_id) = ids.get(slug) {
-            comments::add(
+            comments::create(
                 pool,
                 &NewComment {
                     post_id: *post_id,
@@ -254,7 +257,7 @@ async fn add_everything(pool: &SqlitePool, owner_id: i64) -> Result<(), sqlx::Er
     }
 
     if let Some(contact) = ids.get("contact") {
-        messages::add(
+        messages::create(
             pool,
             *contact,
             "Ayşe",

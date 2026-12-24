@@ -2,10 +2,13 @@
 //! (daily, when on in Settings → Backup), and a downloadable .zip with the
 //! database and uploaded images (Admin → Settings → Backup).
 
-use crate::app::console::{self, Kind};
-use sqlx::SqlitePool;
+use std::fmt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+use sqlx::SqlitePool;
+
+use crate::app::console::{self, ActivityKind};
 
 pub const BACKUP_DIR: &str = "data/backups";
 /// Automatic backups kept on disk; older ones are deleted.
@@ -15,22 +18,46 @@ const AUTOMATIC_PREFIX: &str = "auto-";
 const KEEP_BEFORE_UPDATE: usize = 3;
 const BEFORE_UPDATE_PREFIX: &str = "before-update-";
 
+/// Why a backup couldn't be made.
+#[derive(Debug)]
+pub enum BackupError {
+    AlreadyExists(PathBuf),
+    CreateFolder(PathBuf, std::io::Error),
+    /// Copying the database.
+    Database(sqlx::Error),
+    /// Writing the .zip.
+    Write(std::io::Error),
+}
+
+impl fmt::Display for BackupError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::AlreadyExists(path) => write!(f, "{} already exists", path.display()),
+            Self::CreateFolder(path, e) => write!(f, "could not create {}: {e}", path.display()),
+            Self::Database(e) => write!(f, "backup failed: {e}"),
+            Self::Write(e) => write!(f, "could not write the backup: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for BackupError {}
+
 /// Write a consistent copy of the live database to `target`.
-pub async fn backup_to(pool: &SqlitePool, target: &Path) -> Result<(), String> {
+pub async fn copy_database(pool: &SqlitePool, target: &Path) -> Result<(), BackupError> {
     if target.exists() {
-        return Err(format!("{} already exists", target.display()));
+        return Err(BackupError::AlreadyExists(target.to_path_buf()));
     }
     if let Some(parent) = target.parent() {
         std::fs::create_dir_all(parent)
-            .map_err(|e| format!("could not create {}: {e}", parent.display()))?;
+            .map_err(|e| BackupError::CreateFolder(parent.to_path_buf(), e))?;
     }
 
     sqlx::query("VACUUM INTO ?")
         .bind(target.to_string_lossy().as_ref())
         .execute(pool)
         .await
-        .map(|_| ())
-        .map_err(|e| format!("backup failed: {e}"))
+        .map_err(BackupError::Database)?;
+    Ok(())
 }
 
 /// Default path for a backup taken now, e.g. `data/backups/bloogla-20261002-101500.db`.
@@ -43,7 +70,7 @@ pub fn timestamped_path(prefix: &str) -> PathBuf {
 /// now it's a checkbox in Settings → Backup. Called on start with that
 /// variable's value: if it says off and the checkbox was never saved, save
 /// the checkbox as off, so updating doesn't quietly turn backups back on.
-pub async fn keep_old_off_switch(pool: &SqlitePool, old_variable: Option<String>) {
+pub async fn migrate_auto_backup_variable(pool: &SqlitePool, old_variable: Option<String>) {
     if !matches!(old_variable.as_deref(), Some("false" | "0" | "no")) {
         return;
     }
@@ -66,10 +93,10 @@ pub async fn run_daily_backup(pool: &SqlitePool) {
     if !due {
         return;
     }
-    match backup_to(pool, &timestamped_path(AUTOMATIC_PREFIX)).await {
+    match copy_database(pool, &timestamped_path(AUTOMATIC_PREFIX)).await {
         Ok(()) => {
-            console::activity_t(Kind::Done, "Daily backup saved.");
-            prune(&automatic_backups(), KEEP_AUTOMATIC);
+            console::activity_t(ActivityKind::Done, "Daily backup saved.");
+            prune(&list_automatic_backups(), KEEP_AUTOMATIC);
         }
         Err(e) => tracing::error!("Automatic backup failed: {e}"),
     }
@@ -79,30 +106,30 @@ const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// Save a copy of the database before an update changes it, in `backups/`
 /// inside `data` (the folder the database is in), so the update can be undone.
-pub async fn save_before_update(pool: &SqlitePool, data: &Path) -> Result<(), String> {
+pub async fn backup_before_update(pool: &SqlitePool, data: &Path) -> Result<(), BackupError> {
     let folder = data.join("backups");
     let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S");
     let copy = folder.join(format!("{BEFORE_UPDATE_PREFIX}{stamp}.db"));
-    backup_to(pool, &copy).await?;
+    copy_database(pool, &copy).await?;
     prune(
-        &backups_named(&folder, BEFORE_UPDATE_PREFIX),
+        &list_backups(&folder, BEFORE_UPDATE_PREFIX),
         KEEP_BEFORE_UPDATE,
     );
     Ok(())
 }
 
-/// The newest copy made by [`save_before_update`].
-pub fn newest_before_update(data: &Path) -> Option<PathBuf> {
-    backups_named(&data.join("backups"), BEFORE_UPDATE_PREFIX).pop()
+/// The newest copy made by [`backup_before_update`].
+pub fn find_backup_before_update(data: &Path) -> Option<PathBuf> {
+    list_backups(&data.join("backups"), BEFORE_UPDATE_PREFIX).pop()
 }
 
-fn automatic_backups() -> Vec<PathBuf> {
-    backups_named(Path::new(BACKUP_DIR), AUTOMATIC_PREFIX)
+fn list_automatic_backups() -> Vec<PathBuf> {
+    list_backups(Path::new(BACKUP_DIR), AUTOMATIC_PREFIX)
 }
 
 /// Backups in `folder` whose name starts with `prefix`, oldest first
 /// (timestamped names sort chronologically).
-fn backups_named(folder: &Path, prefix: &str) -> Vec<PathBuf> {
+fn list_backups(folder: &Path, prefix: &str) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(folder) else {
         return Vec::new();
     };
@@ -120,12 +147,12 @@ fn backups_named(folder: &Path, prefix: &str) -> Vec<PathBuf> {
 }
 
 fn newest_automatic_backup_age() -> Option<Duration> {
-    last_automatic_backup()?.elapsed().ok()
+    last_automatic_backup_time()?.elapsed().ok()
 }
 
 /// When the newest daily backup was saved, for the Dashboard's site health.
-pub fn last_automatic_backup() -> Option<std::time::SystemTime> {
-    let newest = automatic_backups().pop()?;
+pub fn last_automatic_backup_time() -> Option<std::time::SystemTime> {
+    let newest = list_automatic_backups().pop()?;
     std::fs::metadata(newest).ok()?.modified().ok()
 }
 
@@ -145,15 +172,20 @@ fn prune(backups: &[PathBuf], keep: usize) {
 /// The paths inside are the ones Bloogla reads, so unpacking it into the
 /// folder Bloogla runs in (or restoring it in Settings → Backup) gives the
 /// site back. Used for downloads and for the copy saved before a restore.
-pub async fn write_backup(pool: &SqlitePool, uploads: &Path, archive: &Path) -> Result<(), String> {
+pub async fn write_backup(
+    pool: &SqlitePool,
+    uploads: &Path,
+    archive: &Path,
+) -> Result<(), BackupError> {
     let database = archive.with_extension("db");
-    backup_to(pool, &database).await?;
+    copy_database(pool, &database).await?;
     let uploads = uploads.to_path_buf();
     let (db, zip) = (database.clone(), archive.to_path_buf());
     let result = tokio::task::spawn_blocking(move || write_archive(&db, &uploads, &zip))
         .await
-        .map_err(|e| e.to_string())
-        .and_then(|r| r);
+        // The task crashed: the same as a file that couldn't be written.
+        .unwrap_or_else(|e| Err(e.into()))
+        .map_err(BackupError::Write);
     let _ = std::fs::remove_file(&database);
     if result.is_err() {
         let _ = std::fs::remove_file(archive);
@@ -161,29 +193,43 @@ pub async fn write_backup(pool: &SqlitePool, uploads: &Path, archive: &Path) -> 
     result
 }
 
+/// Back up the whole site in `folder` before something that can't be undone,
+/// to `data/backups/before-<action>-<time>.zip`. Gives back where it is.
+pub async fn write_backup_before(
+    action: &str,
+    pool: &SqlitePool,
+    folder: &Path,
+) -> Result<PathBuf, BackupError> {
+    let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S");
+    let archive = folder
+        .join(BACKUP_DIR)
+        .join(format!("before-{action}-{stamp}.zip"));
+    write_backup(pool, &folder.join("uploads"), &archive).await?;
+    Ok(archive)
+}
+
 /// [`write_backup`] to a new file in `data/backups/`, for downloading. The
 /// caller sends it and deletes it.
-pub async fn download_archive(pool: &SqlitePool, uploads: &Path) -> Result<PathBuf, String> {
+pub async fn create_download(pool: &SqlitePool, uploads: &Path) -> Result<PathBuf, BackupError> {
     let archive = timestamped_path("download-").with_extension("zip");
     write_backup(pool, uploads, &archive).await?;
     Ok(archive)
 }
 
-fn write_archive(database: &Path, uploads: &Path, archive: &Path) -> Result<(), String> {
+fn write_archive(database: &Path, uploads: &Path, archive: &Path) -> std::io::Result<()> {
     use std::io::Write;
     use zip::write::SimpleFileOptions;
 
-    let error = |e: &dyn std::fmt::Display| format!("could not write the backup: {e}");
-    let file = std::fs::File::create(archive).map_err(|e| error(&e))?;
+    let file = std::fs::File::create(archive)?;
     let mut zip = zip::ZipWriter::new(std::io::BufWriter::new(file));
-    let mut add = |name: &str, path: &Path| -> Result<(), String> {
-        let size = std::fs::metadata(path).map_err(|e| error(&e))?.len();
+    let mut add = |name: &str, path: &Path| -> std::io::Result<()> {
+        let size = std::fs::metadata(path)?.len();
         let options = SimpleFileOptions::default()
             .compression_method(zip::CompressionMethod::Stored)
-            .large_file(size >= u32::MAX as u64);
-        zip.start_file(name, options).map_err(|e| error(&e))?;
-        let mut source = std::fs::File::open(path).map_err(|e| error(&e))?;
-        std::io::copy(&mut source, &mut zip).map_err(|e| error(&e))?;
+            .large_file(size >= u64::from(u32::MAX));
+        zip.start_file(name, options)?;
+        let mut source = std::fs::File::open(path)?;
+        std::io::copy(&mut source, &mut zip)?;
         Ok(())
     };
 
@@ -201,8 +247,5 @@ fn write_archive(database: &Path, uploads: &Path, archive: &Path) -> Result<(), 
             }
         }
     }
-    zip.finish()
-        .map_err(|e| error(&e))?
-        .flush()
-        .map_err(|e| error(&e))
+    zip.finish()?.flush()
 }

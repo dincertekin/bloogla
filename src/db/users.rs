@@ -1,11 +1,11 @@
 //! People who can sign in: loading the person making a request (from their
 //! session) and changing passwords.
 
-use crate::app::models::{Author, ColorScheme, CurrentUser, Role};
-use crate::db::{or_log, settings};
-use crate::i18n::Lang;
-
 use sqlx::SqlitePool;
+
+use crate::app::models::{Author, ColorScheme, CurrentUser, Role};
+use crate::db::{settings, unwrap_or_log};
+use crate::i18n::Lang;
 
 type UserRow = (i64, String, String, String, String, i64, String);
 
@@ -21,7 +21,7 @@ async fn from_row(
         lang: language_or_site(pool, &language).await,
         session_version,
         color_scheme: ColorScheme::parse(&color_scheme).unwrap_or_default(),
-        badges: Default::default(),
+        badges: crate::app::models::Badges::default(),
     }
 }
 
@@ -35,7 +35,7 @@ async fn language_or_site(pool: &SqlitePool, code: &str) -> Lang {
 
 /// The person with this id (from the signed-in session).
 pub async fn find(pool: &SqlitePool, id: i64) -> Option<CurrentUser> {
-    let row: Option<UserRow> = or_log(
+    let row: Option<UserRow> = unwrap_or_log(
         sqlx::query_as(
             "SELECT id, name, email, role, language, session_version, color_scheme
              FROM users WHERE id = ?",
@@ -63,8 +63,8 @@ pub async fn set_color_scheme(
 }
 
 /// Someone's Dashboard layout, as saved (see `handlers/admin/dashboard.rs`).
-pub async fn dashboard_layout(pool: &SqlitePool, id: i64) -> String {
-    or_log(
+pub async fn find_dashboard_layout(pool: &SqlitePool, id: i64) -> String {
+    unwrap_or_log(
         sqlx::query_scalar("SELECT dashboard_layout FROM users WHERE id = ?")
             .bind(id)
             .fetch_optional(pool)
@@ -119,10 +119,10 @@ pub async fn update_profile(
     .fetch_one(&mut *tx)
     .await?;
     if email_changes {
-        cancel_reset_links(&mut tx, me.id).await?;
+        delete_reset_links(&mut tx, me.id).await?;
     }
     tx.commit().await?;
-    give_addresses(pool).await;
+    assign_missing_slugs(pool).await;
     Ok(version)
 }
 
@@ -135,7 +135,7 @@ pub async fn set_password(
     password_hash: &str,
 ) -> Result<i64, sqlx::Error> {
     let mut tx = pool.begin().await?;
-    let version = new_password(&mut tx, id, password_hash).await?;
+    let version = write_password(&mut tx, id, password_hash).await?;
     tx.commit().await?;
     Ok(version)
 }
@@ -159,12 +159,12 @@ pub async fn reset_password(
     let Some(id) = user_id else {
         return Ok(None);
     };
-    new_password(&mut tx, id, password_hash).await?;
+    write_password(&mut tx, id, password_hash).await?;
     tx.commit().await?;
     Ok(Some(id))
 }
 
-async fn new_password(
+async fn write_password(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     id: i64,
     password_hash: &str,
@@ -177,11 +177,11 @@ async fn new_password(
     .bind(id)
     .fetch_one(&mut **tx)
     .await?;
-    cancel_reset_links(tx, id).await?;
+    delete_reset_links(tx, id).await?;
     Ok(version)
 }
 
-async fn cancel_reset_links(
+async fn delete_reset_links(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     id: i64,
 ) -> Result<(), sqlx::Error> {
@@ -217,8 +217,8 @@ pub async fn add_reset_link(
 }
 
 /// The account a reset link belongs to, while the link still works.
-pub async fn reset_link_owner(pool: &SqlitePool, token_hash: &str) -> Option<i64> {
-    or_log(
+pub async fn find_reset_link_user(pool: &SqlitePool, token_hash: &str) -> Option<i64> {
+    unwrap_or_log(
         sqlx::query_scalar(
             "SELECT user_id FROM password_resets
              WHERE token_hash = ? AND expires_at > datetime('now')",
@@ -245,8 +245,8 @@ pub struct Person {
 }
 
 /// Everyone who can sign in, oldest account first.
-pub async fn people(pool: &SqlitePool) -> Vec<Person> {
-    or_log(
+pub async fn list(pool: &SqlitePool) -> Vec<Person> {
+    unwrap_or_log(
         sqlx::query_as(
             "SELECT u.id, u.name, u.email, u.role,
                     (SELECT COUNT(*) FROM posts p
@@ -269,8 +269,8 @@ pub async fn count(pool: &SqlitePool) -> Result<i64, sqlx::Error> {
 }
 
 /// The account that signs in with this email (upper or lower case alike).
-pub async fn id_by_email(pool: &SqlitePool, email: &str) -> Option<i64> {
-    or_log(
+pub async fn find_id_by_email(pool: &SqlitePool, email: &str) -> Option<i64> {
+    unwrap_or_log(
         sqlx::query_scalar("SELECT id FROM users WHERE email = ? COLLATE NOCASE")
             .bind(email)
             .fetch_optional(pool)
@@ -279,12 +279,20 @@ pub async fn id_by_email(pool: &SqlitePool, email: &str) -> Option<i64> {
     )
 }
 
-/// What signing in needs to know about the account with this email:
-/// `(id, password hash, session version, two-factor on)`.
-pub async fn for_sign_in(pool: &SqlitePool, email: &str) -> Option<(i64, String, i64, bool)> {
-    or_log(
+/// What signing in needs to know about an account.
+#[derive(sqlx::FromRow)]
+pub struct SignInAccount {
+    pub id: i64,
+    pub password_hash: String,
+    pub session_version: i64,
+    pub has_two_factor: bool,
+}
+
+pub async fn find_for_sign_in(pool: &SqlitePool, email: &str) -> Option<SignInAccount> {
+    unwrap_or_log(
         sqlx::query_as(
-            "SELECT id, password_hash, session_version, totp_secret IS NOT NULL
+            "SELECT id, password_hash, session_version,
+                    totp_secret IS NOT NULL AS has_two_factor
              FROM users WHERE email = ? COLLATE NOCASE",
         )
         .bind(email)
@@ -296,8 +304,8 @@ pub async fn for_sign_in(pool: &SqlitePool, email: &str) -> Option<(i64, String,
 
 /// Someone's email and session version (it changes when they're signed out
 /// everywhere).
-pub async fn email_and_version(pool: &SqlitePool, id: i64) -> Option<(String, i64)> {
-    or_log(
+pub async fn find_email_and_version(pool: &SqlitePool, id: i64) -> Option<(String, i64)> {
+    unwrap_or_log(
         sqlx::query_as("SELECT email, session_version FROM users WHERE id = ?")
             .bind(id)
             .fetch_optional(pool)
@@ -308,8 +316,8 @@ pub async fn email_and_version(pool: &SqlitePool, id: i64) -> Option<(String, i6
 
 /// The emails of admins and editors: the people who hear about new comments
 /// and messages.
-pub async fn editor_emails(pool: &SqlitePool) -> Vec<String> {
-    or_log(
+pub async fn list_editor_emails(pool: &SqlitePool) -> Vec<String> {
+    unwrap_or_log(
         sqlx::query_scalar("SELECT email FROM users WHERE role IN ('admin', 'editor')")
             .fetch_all(pool)
             .await,
@@ -318,8 +326,8 @@ pub async fn editor_emails(pool: &SqlitePool) -> Vec<String> {
 }
 
 /// The name of the person who signs in with this email.
-pub async fn name_by_email(pool: &SqlitePool, email: &str) -> Option<String> {
-    or_log(
+pub async fn find_name_by_email(pool: &SqlitePool, email: &str) -> Option<String> {
+    unwrap_or_log(
         sqlx::query_scalar("SELECT name FROM users WHERE email = ? COLLATE NOCASE")
             .bind(email)
             .fetch_optional(pool)
@@ -329,8 +337,8 @@ pub async fn name_by_email(pool: &SqlitePool, email: &str) -> Option<String> {
 }
 
 /// The site owner: the account made during setup.
-pub async fn owner_id(pool: &SqlitePool) -> Option<i64> {
-    or_log(
+pub async fn find_owner_id(pool: &SqlitePool) -> Option<i64> {
+    unwrap_or_log(
         sqlx::query_scalar("SELECT id FROM users ORDER BY id ASC LIMIT 1")
             .fetch_optional(pool)
             .await,
@@ -339,8 +347,8 @@ pub async fn owner_id(pool: &SqlitePool) -> Option<i64> {
 }
 
 /// The email someone signs in with.
-pub async fn email_of(pool: &SqlitePool, id: i64) -> String {
-    or_log(
+pub async fn find_email(pool: &SqlitePool, id: i64) -> String {
+    unwrap_or_log(
         sqlx::query_scalar("SELECT email FROM users WHERE id = ?")
             .bind(id)
             .fetch_optional(pool)
@@ -351,8 +359,8 @@ pub async fn email_of(pool: &SqlitePool, id: i64) -> String {
 }
 
 /// The language someone picked for the admin, or "" for the site's.
-pub async fn language_of(pool: &SqlitePool, id: i64) -> String {
-    or_log(
+pub async fn find_language(pool: &SqlitePool, id: i64) -> String {
+    unwrap_or_log(
         sqlx::query_scalar("SELECT language FROM users WHERE id = ?")
             .bind(id)
             .fetch_optional(pool)
@@ -363,8 +371,8 @@ pub async fn language_of(pool: &SqlitePool, id: i64) -> String {
 }
 
 /// The stored password hash, to check a password someone typed.
-pub async fn password_hash_of(pool: &SqlitePool, id: i64) -> Option<String> {
-    or_log(
+pub async fn find_password_hash(pool: &SqlitePool, id: i64) -> Option<String> {
+    unwrap_or_log(
         sqlx::query_scalar("SELECT password_hash FROM users WHERE id = ?")
             .bind(id)
             .fetch_optional(pool)
@@ -411,15 +419,15 @@ pub async fn create_owner(
         .await?;
     }
     tx.commit().await?;
-    crate::db::settings::invalidate();
-    give_addresses(pool).await;
+    settings::invalidate();
+    assign_missing_slugs(pool).await;
     Ok(Some(user_id))
 }
 
 /// Sign out everyone, on every device (for the command line, when the
 /// server may not be running). The sessions table only exists once the
 /// server has run, so a missing table is fine.
-pub async fn forget_all_sessions(pool: &SqlitePool) {
+pub async fn revoke_all_sessions(pool: &SqlitePool) {
     let _ = sqlx::query("DELETE FROM tower_sessions")
         .execute(pool)
         .await;
@@ -441,7 +449,7 @@ pub async fn create(
             .bind(role.as_str())
             .execute(pool)
             .await?;
-    give_addresses(pool).await;
+    assign_missing_slugs(pool).await;
     Ok(result.last_insert_rowid())
 }
 
@@ -479,14 +487,14 @@ pub async fn delete(pool: &SqlitePool, id: i64, new_author: i64) -> Result<bool,
 /// name. Called on start (for accounts from before 1.6) and when an account
 /// is added or changed. An address never changes afterwards, so links to it
 /// keep working when someone changes their name.
-pub async fn give_addresses(pool: &SqlitePool) {
-    if let Err(e) = try_give_addresses(pool).await {
+pub async fn assign_missing_slugs(pool: &SqlitePool) {
+    if let Err(e) = try_assign_missing_slugs(pool).await {
         // Tried again on the next start; until then their name has no link.
         tracing::error!("Could not make the address of an author's page: {e}");
     }
 }
 
-async fn try_give_addresses(pool: &SqlitePool) -> Result<(), sqlx::Error> {
+async fn try_assign_missing_slugs(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     let people: Vec<(i64, String)> =
         sqlx::query_as("SELECT id, name FROM users WHERE slug IS NULL AND name != '' ORDER BY id")
             .fetch_all(pool)
@@ -513,8 +521,8 @@ async fn try_give_addresses(pool: &SqlitePool) -> Result<(), sqlx::Error> {
 }
 
 /// The bio and photo someone wrote in their profile.
-pub async fn bio_and_photo(pool: &SqlitePool, id: i64) -> (String, String) {
-    or_log(
+pub async fn find_bio_and_photo(pool: &SqlitePool, id: i64) -> (String, String) {
+    unwrap_or_log(
         sqlx::query_as("SELECT bio, photo FROM users WHERE id = ?")
             .bind(id)
             .fetch_optional(pool)
@@ -526,7 +534,7 @@ pub async fn bio_and_photo(pool: &SqlitePool, id: i64) -> (String, String) {
 
 /// People with a name and at least one public post: the ones with a page.
 /// A photo from Media is the 400-pixel copy, big enough for a page.
-fn listed_authors_query(condition: &str) -> String {
+fn public_authors_query(condition: &str) -> String {
     let public = crate::db::posts::LISTED_POST_FILTER;
     format!(
         "SELECT id, name, slug, bio,
@@ -540,9 +548,9 @@ fn listed_authors_query(condition: &str) -> String {
 }
 
 /// Everyone with a page, by name.
-pub async fn listed_authors(pool: &SqlitePool) -> Vec<Author> {
-    or_log(
-        sqlx::query_as(&listed_authors_query("1"))
+pub async fn list_public_authors(pool: &SqlitePool) -> Vec<Author> {
+    unwrap_or_log(
+        sqlx::query_as(&public_authors_query("1"))
             .fetch_all(pool)
             .await,
         "list authors",
@@ -550,9 +558,9 @@ pub async fn listed_authors(pool: &SqlitePool) -> Vec<Author> {
 }
 
 /// The person whose page is `/author/<slug>`.
-pub async fn find_listed_author(pool: &SqlitePool, slug: &str) -> Option<Author> {
-    or_log(
-        sqlx::query_as(&listed_authors_query("slug = ?"))
+pub async fn find_public_author(pool: &SqlitePool, slug: &str) -> Option<Author> {
+    unwrap_or_log(
+        sqlx::query_as(&public_authors_query("slug = ?"))
             .bind(slug)
             .fetch_optional(pool)
             .await,
@@ -563,8 +571,8 @@ pub async fn find_listed_author(pool: &SqlitePool, slug: &str) -> Option<Author>
 // ---- Two-factor login ----
 
 /// The authenticator key and the last time step used, when two-factor login is on.
-pub async fn two_factor(pool: &SqlitePool, id: i64) -> Option<(Vec<u8>, u64)> {
-    let row: Option<(Option<String>, i64)> = or_log(
+pub async fn find_two_factor(pool: &SqlitePool, id: i64) -> Option<(Vec<u8>, u64)> {
+    let row: Option<(Option<String>, i64)> = unwrap_or_log(
         sqlx::query_as("SELECT totp_secret, totp_last_step FROM users WHERE id = ?")
             .bind(id)
             .fetch_optional(pool)
@@ -578,7 +586,7 @@ pub async fn two_factor(pool: &SqlitePool, id: i64) -> Option<(Vec<u8>, u64)> {
 
 /// Remember the time step a code was used in, so it can't be used again.
 /// False when another sign-in already used it (two at the same moment).
-pub async fn set_two_factor_step(pool: &SqlitePool, id: i64, step: u64) -> bool {
+pub async fn claim_two_factor_step(pool: &SqlitePool, id: i64, step: u64) -> bool {
     let saved =
         sqlx::query("UPDATE users SET totp_last_step = ? WHERE id = ? AND totp_last_step < ?")
             .bind(step as i64)
@@ -672,7 +680,7 @@ pub async fn disable_two_factor(pool: &SqlitePool, id: i64) -> Result<bool, sqlx
 }
 
 /// Use up a recovery code. True when it was valid and unused.
-pub async fn use_recovery_code(pool: &SqlitePool, id: i64, code: &str) -> bool {
+pub async fn consume_recovery_code(pool: &SqlitePool, id: i64, code: &str) -> bool {
     let hash = crate::app::security::hash_recovery_code(code);
     let used = sqlx::query(
         "UPDATE recovery_codes SET used_at = CURRENT_TIMESTAMP
@@ -686,8 +694,8 @@ pub async fn use_recovery_code(pool: &SqlitePool, id: i64, code: &str) -> bool {
 }
 
 /// Unused recovery codes left.
-pub async fn recovery_codes_left(pool: &SqlitePool, id: i64) -> i64 {
-    or_log(
+pub async fn count_recovery_codes(pool: &SqlitePool, id: i64) -> i64 {
+    unwrap_or_log(
         sqlx::query_scalar(
             "SELECT COUNT(*) FROM recovery_codes WHERE user_id = ? AND used_at IS NULL",
         )

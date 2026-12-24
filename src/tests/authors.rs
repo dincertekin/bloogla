@@ -1,7 +1,8 @@
 //! Author pages: someone's posts, photo and a few words about them.
 
-use super::{TestSite, ADMIN_EMAIL};
 use axum::http::StatusCode;
+
+use super::{ADMIN_EMAIL, TestSite};
 
 /// Save the profile with this name, text and photo.
 async fn save_profile(site: &mut TestSite, name: &str, bio: &str, photo: &str) -> String {
@@ -50,11 +51,12 @@ async fn an_author_has_a_page_with_their_posts() {
     let post = site.get("/post/lemon-cake").await.body;
     assert!(post.contains(r#"href="/author/owner""#), "{post}");
     assert!(post.contains(r#"/author/owner","#) || post.contains(r#"/author/owner"}"#));
-    assert!(site
-        .get("/sitemap.xml")
-        .await
-        .body
-        .contains("/author/owner"));
+    assert!(
+        site.get("/sitemap.xml")
+            .await
+            .body
+            .contains("/author/owner")
+    );
     // WordPress addresses end with a slash.
     assert_eq!(site.get("/author/owner/").await.location(), "/author/owner");
     assert_eq!(
@@ -82,7 +84,7 @@ async fn people_with_the_same_name_get_their_own_address() {
     .execute(&site.pool)
     .await
     .unwrap();
-    crate::db::users::give_addresses(&site.pool).await;
+    crate::db::users::assign_missing_slugs(&site.pool).await;
     let slugs: Vec<Option<String>> = sqlx::query_scalar("SELECT slug FROM users ORDER BY id")
         .fetch_all(&site.pool)
         .await

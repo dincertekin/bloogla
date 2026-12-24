@@ -8,19 +8,21 @@
 //! (`https://example.com/setup?code=...`; with Docker, `docker logs` shows
 //! it), so for the owner it's still one click.
 
-use crate::app::security::{hash_password, missing_password_rules, PasswordRule, PASSWORD_RULES};
-use crate::app::state::AppState;
-use crate::i18n::Lang;
+use std::fmt;
+use std::sync::atomic::Ordering;
 
 use askama::Template;
 use axum::extract::{Query, State};
-use axum::http::{header, HeaderMap};
+use axum::http::{HeaderMap, header};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum_extra::extract::Form;
 use serde::Deserialize;
 use sqlx::SqlitePool;
-use std::sync::atomic::Ordering;
 use tower_sessions::Session;
+
+use crate::app::security::{PASSWORD_RULES, PasswordRule, hash_password, unmet_password_rules};
+use crate::app::state::AppState;
+use crate::i18n::Lang;
 
 #[derive(Template)]
 #[template(path = "setup.html")]
@@ -71,6 +73,55 @@ async fn needs_setup(pool: &SqlitePool) -> Result<bool, sqlx::Error> {
     Ok(crate::db::users::count(pool).await? == 0)
 }
 
+/// Why setup can't be finished with what was typed.
+#[derive(Debug)]
+enum SetupError {
+    Code,
+    AlreadySetUp,
+    SiteTitle,
+    Name,
+    Email,
+    PasswordsDiffer,
+    /// The rules the password doesn't meet.
+    Password(Vec<&'static PasswordRule>),
+    Hash(argon2::password_hash::Error),
+    Database(sqlx::Error),
+}
+
+impl SetupError {
+    /// The setup step the problem belongs to, so the form opens there.
+    fn step(&self) -> u8 {
+        match self {
+            Self::Code | Self::AlreadySetUp | Self::SiteTitle => 1,
+            _ => 2,
+        }
+    }
+}
+
+impl fmt::Display for SetupError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Code => f.write_str("That setup code isn't right."),
+            Self::AlreadySetUp => f.write_str("This site has already been set up."),
+            Self::SiteTitle => f.write_str("Give your site a title."),
+            Self::Name => f.write_str("Add your name. It's shown on your posts."),
+            Self::Email => f.write_str("Enter a valid email address."),
+            Self::PasswordsDiffer => f.write_str("The passwords don't match."),
+            Self::Password(missing) => {
+                let rules: Vec<String> = missing
+                    .iter()
+                    .map(|rule| rule.text.to_lowercase())
+                    .collect();
+                write!(f, "The password still needs: {}.", rules.join(", "))
+            }
+            Self::Hash(e) => write!(f, "Password hashing failed: {e}"),
+            Self::Database(e) => write!(f, "Database error: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for SetupError {}
+
 /// Create the first admin and default settings in one transaction.
 /// Returns the new user's id.
 async fn create_site(
@@ -79,31 +130,27 @@ async fn create_site(
     name: &str,
     email: &str,
     password: &str,
-) -> Result<i64, String> {
+) -> Result<i64, SetupError> {
     let blog_name = blog_name.trim();
     let name = name.trim();
     let email = email.trim();
     if blog_name.is_empty() {
-        return Err("Give your site a title.".into());
+        return Err(SetupError::SiteTitle);
     }
     if name.is_empty() {
-        return Err("Add your name. It's shown on your posts.".into());
+        return Err(SetupError::Name);
     }
     if !email.contains('@') {
-        return Err("Enter a valid email address.".into());
+        return Err(SetupError::Email);
     }
     // The browser form checks this first and lists what's missing; this
     // catches anything that skipped the form's check.
-    let missing = missing_password_rules(password);
+    let missing = unmet_password_rules(password);
     if !missing.is_empty() {
-        let list: Vec<String> = missing
-            .iter()
-            .map(|rule| rule.text.to_lowercase())
-            .collect();
-        return Err(format!("The password still needs: {}.", list.join(", ")));
+        return Err(SetupError::Password(missing));
     }
 
-    let password_hash = hash_password(password)?;
+    let password_hash = hash_password(password).map_err(SetupError::Hash)?;
 
     let first_settings = [
         ("blog_name", blog_name),
@@ -112,8 +159,8 @@ async fn create_site(
     ];
     match crate::db::users::create_owner(pool, name, email, &password_hash, &first_settings).await {
         Ok(Some(user_id)) => Ok(user_id),
-        Ok(None) => Err("This site has already been set up.".into()),
-        Err(e) => Err(format!("Database error: {e}")),
+        Ok(None) => Err(SetupError::AlreadySetUp),
+        Err(e) => Err(SetupError::Database(e)),
     }
 }
 
@@ -131,16 +178,6 @@ pub async fn prepare(
     let code = crate::app::security::random_hex(8);
     tracing::info!("Almost done. Finish setup in your browser: {base_url}/setup?code={code}");
     Ok(Some(code))
-}
-
-/// The setup step a problem belongs to, so the form opens there.
-fn step_of(message: &str) -> u8 {
-    match message {
-        "This site has already been set up."
-        | "That setup code isn't right."
-        | "Give your site a title." => 1,
-        _ => 2,
-    }
 }
 
 /// Whether `given` is the setup code, compared in constant time so the
@@ -241,10 +278,10 @@ pub async fn submit(
         bring_posts: form.start == "import",
         ..SetupTemplate::new(lang)
     };
-    let render_error = |message: &str| {
+    let render_error = |error: SetupError| {
         SetupTemplate {
-            error: Some(lang.t_owned(message)),
-            step: step_of(message),
+            error: Some(lang.t_owned(&error.to_string())),
+            step: error.step(),
             ..refill()
         }
         .into_response()
@@ -252,9 +289,9 @@ pub async fn submit(
 
     if !code_ok {
         crate::app::security::log_event("setup_code_rejected", &[("email", form.email.trim())]);
-        return render_error("That setup code isn't right.");
+        return render_error(SetupError::Code);
     }
-    let missing = missing_password_rules(&form.password);
+    let missing = unmet_password_rules(&form.password);
     if !missing.is_empty() {
         return SetupTemplate {
             password_missing: missing.iter().map(|r| lang.t_owned(r.text)).collect(),
@@ -264,7 +301,7 @@ pub async fn submit(
         .into_response();
     }
     if form.password != form.confirm_password {
-        return render_error("The passwords don't match.");
+        return render_error(SetupError::PasswordsDiffer);
     }
     let user_id = match create_site(
         &state.pool,
@@ -276,7 +313,7 @@ pub async fn submit(
     .await
     {
         Ok(id) => id,
-        Err(e) => return render_error(&e),
+        Err(e) => return render_error(e),
     };
     // `cargo run` (a development build) fills the new site with demo
     // content. Release builds and tests don't.
@@ -294,7 +331,7 @@ pub async fn submit(
     state.setup_pending.store(false, Ordering::Release);
     crate::app::security::log_event("setup_completed", &[("user", form.email.trim())]);
     crate::app::console::activity_tv(
-        crate::app::console::Kind::Done,
+        crate::app::console::ActivityKind::Done,
         "Setup finished. Welcome, {name}!",
         form.name.trim(),
     );

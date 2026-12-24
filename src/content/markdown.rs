@@ -1,7 +1,8 @@
 //! Markdown → safe HTML, and Markdown → plain text.
 
-use comrak::{markdown_to_html, Options};
 use std::sync::OnceLock;
+
+use comrak::{Options, markdown_to_html};
 
 /// Convert Markdown into HTML that is safe to show to visitors.
 ///
@@ -25,13 +26,13 @@ pub fn to_safe_html(markdown: &str) -> String {
         .to_string();
     // Images in posts load when they're about to scroll into view.
     let html = html.replace("<img ", r#"<img loading="lazy" decoding="async" "#);
-    without_heading_links(&html)
+    strip_heading_links(&html)
 }
 
 /// How many pictures in a post have no description (`alt` text), for the
 /// editor's reminder. Counted in the rendered HTML, so Markdown images and
 /// `<img>` tags are both seen.
-pub fn pictures_without_description(markdown: &str) -> i64 {
+pub fn count_images_without_alt(markdown: &str) -> i64 {
     let html = to_safe_html(markdown);
     let mut count = 0;
     for (start, _) in html.match_indices("<img ") {
@@ -54,14 +55,14 @@ pub fn pictures_without_description(markdown: &str) -> i64 {
 /// (`<h2 id="costs">Costs<a href="#costs" class="anchor"></a></h2>`). The
 /// id stays, so `#costs` links still work; the empty link goes, because
 /// screen readers can't name it.
-fn without_heading_links(html: &str) -> String {
+fn strip_heading_links(html: &str) -> String {
     let mut out = String::with_capacity(html.len());
     let mut rest = html;
     while let Some(start) = rest.find("<a href=\"#") {
         let Some(tag_end) = rest[start..].find('>') else {
             break;
         };
-        let tag = &rest[start..start + tag_end + 1];
+        let tag = &rest[start..=(start + tag_end)];
         let after = &rest[start + tag.len()..];
         let closes_heading = (1..=6).any(|n| after.starts_with(&format!("</a></h{n}>")));
         out.push_str(&rest[..start]);
@@ -110,7 +111,7 @@ pub fn to_plain_text(markdown: &str) -> String {
             // A post written in HTML (pasted, or imported from WordPress):
             // its text, without the tags, is still the post's text.
             NodeValue::HtmlBlock(block) => {
-                text.push_str(&html_text(&block.literal));
+                text.push_str(&strip_html(&block.literal));
                 text.push(' ');
             }
             NodeValue::SoftBreak | NodeValue::LineBreak => text.push(' '),
@@ -132,7 +133,7 @@ pub fn to_plain_text(markdown: &str) -> String {
 }
 
 /// The text inside a piece of HTML, without tags, scripts or styles.
-fn html_text(html: &str) -> String {
+fn strip_html(html: &str) -> String {
     // ammonia removes every tag (and what's inside <script> and <style>) and
     // gives back HTML-escaped text; the excerpt wants it plain again.
     let escaped = ammonia::Builder::empty().clean(html).to_string();
@@ -147,7 +148,8 @@ fn html_text(html: &str) -> String {
 
 /// Plain-text excerpt of a Markdown document, cut at a word boundary.
 pub fn excerpt(markdown: &str, max_chars: usize) -> String {
-    let text = super::shortcodes::strip(&to_plain_text(beginning(markdown, max_chars * 20)));
+    let text =
+        super::shortcodes::strip(&to_plain_text(truncate_markdown(markdown, max_chars * 20)));
     if text.chars().count() <= max_chars {
         return text;
     }
@@ -165,7 +167,7 @@ pub fn excerpt(markdown: &str, max_chars: usize) -> String {
 /// The start of a long document, enough for an excerpt: about `limit`
 /// characters, cut at a paragraph break when there's one. Lists of posts
 /// show many excerpts, and parsing whole long posts for each was slow.
-fn beginning(markdown: &str, limit: usize) -> &str {
+fn truncate_markdown(markdown: &str, limit: usize) -> &str {
     let Some((end, _)) = markdown.char_indices().nth(limit) else {
         return markdown; // Short enough already.
     };
@@ -207,7 +209,7 @@ mod tests {
                 cut.trim_end_matches(|c: char| c.is_ascii_punctuation())
             )
         });
-        assert_eq!(beginning("short", 100), "short");
+        assert_eq!(truncate_markdown("short", 100), "short");
     }
 
     #[test]
@@ -243,8 +245,10 @@ mod tests {
 
     #[test]
     fn images_load_lazily() {
-        assert!(to_safe_html("![a](/uploads/x.jpg)")
-            .contains(r#"<img loading="lazy" decoding="async" src="/uploads/x.jpg""#));
+        assert!(
+            to_safe_html("![a](/uploads/x.jpg)")
+                .contains(r#"<img loading="lazy" decoding="async" src="/uploads/x.jpg""#)
+        );
     }
 
     #[test]

@@ -1,19 +1,20 @@
 //! Privacy-friendly view counts: no cookies and no personal data. Bots, link
 //! previews, prefetches and the site's own signed-in people aren't counted.
 
-use crate::app::models::SESSION_USER_ID;
-
-use axum::http::{header, HeaderMap};
-use sqlx::SqlitePool;
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Duration;
+
+use axum::http::{HeaderMap, header};
+use sqlx::SqlitePool;
 use tower_sessions::Session;
+
+use crate::app::models::SESSION_USER_ID;
 
 /// Whether a request is a person reading the page, not a bot, a link
 /// preview, a browser prefetch, or the site's own admin.
 pub async fn is_countable_view(headers: &HeaderMap, session: &Session) -> bool {
-    if !is_a_reader(headers) {
+    if !is_reader(headers) {
         return false;
     }
     let signed_in: Option<i64> = session.get(SESSION_USER_ID).await.unwrap_or(None);
@@ -23,7 +24,7 @@ pub async fn is_countable_view(headers: &HeaderMap, session: &Session) -> bool {
 /// Whether a request comes from a person's browser loading the page to read
 /// it: not a bot, a link preview or a prefetch. (Says nothing about whether
 /// they're signed in: see [`is_countable_view`].)
-pub fn is_a_reader(headers: &HeaderMap) -> bool {
+pub fn is_reader(headers: &HeaderMap) -> bool {
     const BOT_MARKERS: &[&str] = &[
         "bot",
         "crawl",
@@ -155,7 +156,7 @@ pub async fn save_views(pool: &SqlitePool) {
 #[cfg(test)]
 mod tests {
     use super::referrer_host;
-    use axum::http::{header, HeaderMap, HeaderValue};
+    use axum::http::{HeaderMap, HeaderValue, header};
 
     fn with_referer(value: &str) -> HeaderMap {
         let mut headers = HeaderMap::new();

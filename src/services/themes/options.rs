@@ -13,10 +13,12 @@
 //!
 //! Values are stored in the `settings` table as `theme.<theme>.<name>`.
 
-use crate::db::settings::parse_menu;
+use std::collections::{HashMap, HashSet};
+use std::fmt;
 
 use serde::Deserialize;
-use std::collections::{HashMap, HashSet};
+
+use crate::db::settings::parse_menu;
 
 /// One option a theme offers.
 #[derive(Debug, Clone, Deserialize)]
@@ -100,7 +102,7 @@ impl ThemeOption {
             OptionKind::Select if self.choices.iter().any(|c| c == value) => Ok(value.to_string()),
             OptionKind::Select => Err("Pick one of the choices."),
             OptionKind::Image => {
-                if value.is_empty() || crate::content::text::is_image_address(value) {
+                if value.is_empty() || crate::content::text::is_image_url(value) {
                     Ok(value.to_string())
                 } else {
                     Err("Choose an image from the media library or use an https:// address.")
@@ -139,9 +141,37 @@ pub fn storage_key(theme: &str, name: &str) -> String {
     format!("theme.{theme}.{name}")
 }
 
+/// A mistake in a theme's options. Each names the option.
+#[derive(Debug)]
+pub enum OptionError {
+    Name(String),
+    Twice(String),
+    NoChoices(String),
+    /// Its default isn't a value it takes, and why.
+    Default(String, &'static str),
+}
+
+impl fmt::Display for OptionError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Name(name) => write!(
+                f,
+                "option name \"{name}\" may only use lowercase letters, numbers and _"
+            ),
+            Self::Twice(name) => write!(f, "option \"{name}\" is listed twice"),
+            Self::NoChoices(name) => write!(f, "option \"{name}\" is a select without choices"),
+            Self::Default(name, problem) => {
+                write!(f, "the default of option \"{name}\": {problem}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for OptionError {}
+
 /// Find mistakes in a theme's options, so a theme with a broken option
 /// list isn't used.
-pub fn check(options: &[ThemeOption]) -> Result<(), String> {
+pub fn check(options: &[ThemeOption]) -> Result<(), OptionError> {
     let mut names = HashSet::new();
     for option in options {
         let name = &option.name;
@@ -150,18 +180,16 @@ pub fn check(options: &[ThemeOption]) -> Result<(), String> {
                 .chars()
                 .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
         if !valid {
-            return Err(format!(
-                "option name \"{name}\" may only use lowercase letters, numbers and _"
-            ));
+            return Err(OptionError::Name(name.clone()));
         }
         if !names.insert(name) {
-            return Err(format!("option \"{name}\" is listed twice"));
+            return Err(OptionError::Twice(name.clone()));
         }
         if option.kind == OptionKind::Select && option.choices.is_empty() {
-            return Err(format!("option \"{name}\" is a select without choices"));
+            return Err(OptionError::NoChoices(name.clone()));
         }
         if let Err(problem) = option.clean(&option.default_value()) {
-            return Err(format!("the default of option \"{name}\": {problem}"));
+            return Err(OptionError::Default(name.clone(), problem));
         }
     }
     Ok(())
@@ -257,9 +285,11 @@ mod tests {
         assert!(logo.clean("/uploads/a.png").is_ok());
         assert!(logo.clean("javascript:alert(1)").is_err());
         assert!(logo.clean("/a.png\" onerror=\"x").is_err());
-        assert!(links
-            .clean("About | /about\n\nGH | https://github.com")
-            .is_ok());
+        assert!(
+            links
+                .clean("About | /about\n\nGH | https://github.com")
+                .is_ok()
+        );
         assert!(links.clean("Bad | javascript:alert(1)").is_err());
         assert!(links.clean("No address").is_err());
 

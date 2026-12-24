@@ -1,8 +1,9 @@
 //! Protection against other sites, and headers that keep browsers safe and fast.
 
-use super::TestSite;
 use axum::body::Body;
-use axum::http::{header, HeaderMap, HeaderValue, Request, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, Request, StatusCode, header};
+
+use super::TestSite;
 
 // The rate limits (login, comments, password reset) and the security log all
 // key on the visitor's address. Behind a proxy that address is read from
@@ -161,7 +162,7 @@ async fn repeat_visits_get_304_not_modified() {
     site.new_visitor();
     let first = site.get("/").await;
     let etag = first.header("etag").to_string();
-    assert!(!etag.is_empty());
+    assert_ne!(etag, "");
 
     let again = site
         .send(

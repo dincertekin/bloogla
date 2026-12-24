@@ -121,7 +121,7 @@
         {{ me.count(report.failed_count(), "{n} image couldn't be copied. Its post still shows it from where it was:", "{n} images couldn't be copied. These posts still show them from where they were:") }}
         <ul class="import-list">
             {% for failed in report.failed_images %}
-            <li>“{{ failed.post }}”: <code>{{ failed.address }}</code> ({{ me.t(failed.reason) }})</li>
+            <li>“{{ failed.post }}”: <code>{{ failed.address }}</code> ({{ me.t(failed.reason.message()) }})</li>
             {% endfor %}
         </ul>
     </div>

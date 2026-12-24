@@ -2,9 +2,10 @@
 //! changes it, sites from Windows open on Linux, and an older Bloogla says
 //! plainly that it can't read a newer site.
 
+use std::path::{Path, PathBuf};
+
 use sha2::{Digest, Sha384};
 use sqlx::SqlitePool;
-use std::path::{Path, PathBuf};
 
 /// The migrations 1.5.0 had; the ones after it are new in this update.
 const LAST_IN_1_5: i64 = 20261220000001;

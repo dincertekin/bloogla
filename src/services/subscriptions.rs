@@ -76,7 +76,7 @@ pub fn spawn_sender(state: AppState) {
 
 /// Send every post that's due to everyone who confirmed.
 pub async fn send_due_posts(state: &AppState) {
-    let due = posts::due_for_subscribers(&state.pool).await;
+    let due = posts::list_due_for_subscribers(&state.pool).await;
     if due.is_empty() {
         return;
     }
@@ -88,15 +88,15 @@ pub async fn send_due_posts(state: &AppState) {
         if !posts::mark_emailed(&state.pool, post.id).await || !can_send {
             continue;
         }
-        let readers = subscribers::confirmed(&state.pool).await;
+        let readers = subscribers::list_confirmed(&state.pool).await;
         crate::app::console::activity_tv(
-            crate::app::console::Kind::Note,
+            crate::app::console::ActivityKind::Note,
             "Sending “{title}” to subscribers.",
             &post.title,
         );
         let lang = site.language;
         let link = format!("{}{}", state.config.base_url, post_path(&post.slug, false));
-        let summary = post.summary_or_beginning(EXCERPT_CHARS);
+        let summary = post.summary_or_excerpt(EXCERPT_CHARS);
         let read = lang.t("Read the post");
         let why = lang.tv(
             "You get this because you subscribed to {site}.",

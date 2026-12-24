@@ -1,9 +1,9 @@
 //! The SEO block every public page puts in `<head>`: description, canonical
 //! link, Open Graph and Twitter cards, feed links and JSON-LD structured data.
 
-use super::text::{escape_html, to_iso8601};
-
 use serde_json::json;
+
+use super::text::{escape_html, to_iso8601};
 
 /// Bloogla's logo, the icon of sites that haven't chosen one (Settings →
 /// Site), and of the admin panel's sign-in and setup pages. The PNG is for
@@ -57,119 +57,132 @@ pub struct SiteInfo<'a> {
 /// Themes include it with `{{ seo_head | safe }}`.
 pub fn render_head(meta: &SeoMeta, site: &SiteInfo) -> String {
     let image = meta.image.map(|img| absolute_url(img, site.base_url));
-    let og_type = match meta.kind {
-        SeoKind::Website => "website",
-        SeoKind::Post { .. } => "article",
-    };
-
-    let mut head = String::new();
-    let mut tag = |line: String| {
-        head.push_str(&line);
-        head.push('\n');
-    };
+    let mut head = Head::default();
 
     // Tells tools that count blog engines that this site runs Bloogla.
     // Without the version, so nobody can spot sites that missed an update.
-    tag(r#"<meta name="generator" content="Bloogla">"#.to_string());
+    head.meta("name", "generator", "Bloogla");
     if !meta.description.is_empty() {
-        tag(format!(
-            r#"<meta name="description" content="{}">"#,
-            escape_html(meta.description)
-        ));
+        head.meta("name", "description", meta.description);
     }
-    if let Some(icon) = site.icon {
-        tag(format!(r#"<link rel="icon" href="{}">"#, escape_html(icon)));
-        tag(format!(
-            r#"<link rel="apple-touch-icon" href="{}">"#,
-            escape_html(icon)
-        ));
-    } else {
-        // No icon chosen: Bloogla's own (a handwritten B), from this site.
-        tag(format!(
-            r#"<link rel="icon" href="{DEFAULT_ICON}" type="image/svg+xml">"#
-        ));
-        tag(format!(
-            r#"<link rel="apple-touch-icon" href="{DEFAULT_ICON_PNG}">"#
-        ));
-    }
-    if meta.noindex {
-        tag(r#"<meta name="robots" content="noindex">"#.to_string());
+    push_icons(&mut head, site.icon);
+    let robots = if meta.noindex {
+        "noindex"
     } else {
         // Google may show the cover large, not only as a small square.
-        tag(r#"<meta name="robots" content="max-image-preview:large">"#.to_string());
-    }
-    tag(format!(
+        "max-image-preview:large"
+    };
+    head.meta("name", "robots", robots);
+    head.push(&format!(
         r#"<link rel="canonical" href="{}">"#,
         escape_html(meta.canonical_url)
     ));
-    tag(format!(
+    head.push(&format!(
         r#"<link rel="alternate" type="application/rss+xml" title="{}" href="{}/rss.xml">"#,
         escape_html(site.name),
         escape_html(site.base_url)
     ));
+    push_open_graph(&mut head, meta, site, image.as_deref());
+    let card = if image.is_some() {
+        "summary_large_image"
+    } else {
+        "summary"
+    };
+    head.meta("name", "twitter:card", card);
 
+    let structured = structured_data(meta, site, image.as_deref());
+    // `</` inside a JSON string could close the <script> element early.
+    let structured = structured.to_string().replace("</", "<\\/");
+    head.push(&format!(
+        r#"<script type="application/ld+json">{structured}</script>"#
+    ));
+    head.0
+}
+
+/// The `<head>` block being written, one tag per line.
+#[derive(Default)]
+struct Head(String);
+
+impl Head {
+    fn push(&mut self, tag: &str) {
+        self.0.push_str(tag);
+        self.0.push('\n');
+    }
+
+    /// `<meta name="…" content="…">`; `attribute` is `name` or `property`.
+    fn meta(&mut self, attribute: &str, key: &str, content: &str) {
+        self.push(&format!(
+            r#"<meta {attribute}="{key}" content="{}">"#,
+            escape_html(content)
+        ));
+    }
+}
+
+fn push_icons(head: &mut Head, icon: Option<&str>) {
+    if let Some(icon) = icon {
+        let icon = escape_html(icon);
+        head.push(&format!(r#"<link rel="icon" href="{icon}">"#));
+        head.push(&format!(r#"<link rel="apple-touch-icon" href="{icon}">"#));
+    } else {
+        // No icon chosen: Bloogla's own (a handwritten B), from this site.
+        head.push(&format!(
+            r#"<link rel="icon" href="{DEFAULT_ICON}" type="image/svg+xml">"#
+        ));
+        head.push(&format!(
+            r#"<link rel="apple-touch-icon" href="{DEFAULT_ICON_PNG}">"#
+        ));
+    }
+}
+
+/// The Open Graph tags: how a link to the page looks when it's shared.
+fn push_open_graph(head: &mut Head, meta: &SeoMeta, site: &SiteInfo, image: Option<&str>) {
+    let kind = match meta.kind {
+        SeoKind::Website => "website",
+        SeoKind::Post { .. } => "article",
+    };
     for (property, value) in [
         ("og:site_name", site.name),
-        ("og:type", og_type),
+        ("og:type", kind),
         ("og:title", meta.title),
         ("og:description", meta.description),
         ("og:url", meta.canonical_url),
     ] {
         if !value.is_empty() {
-            tag(format!(
-                r#"<meta property="{property}" content="{}">"#,
-                escape_html(value)
-            ));
+            head.meta("property", property, value);
         }
     }
-    if let Some(ref img) = image {
-        tag(format!(
-            r#"<meta property="og:image" content="{}">"#,
-            escape_html(img)
-        ));
+    if let Some(image) = image {
+        head.meta("property", "og:image", image);
     }
     if let SeoKind::Post {
         published_at,
         updated_at,
-        ref tags,
+        tags,
         ..
-    } = meta.kind
+    } = &meta.kind
     {
-        tag(format!(
-            r#"<meta property="article:published_time" content="{}">"#,
-            escape_html(&to_iso8601(published_at))
-        ));
+        head.meta(
+            "property",
+            "article:published_time",
+            &to_iso8601(published_at),
+        );
         if let Some(updated_at) = updated_at {
-            tag(format!(
-                r#"<meta property="article:modified_time" content="{}">"#,
-                escape_html(&to_iso8601(updated_at))
-            ));
+            head.meta("property", "article:modified_time", &to_iso8601(updated_at));
         }
-        for t in tags {
-            tag(format!(
-                r#"<meta property="article:tag" content="{}">"#,
-                escape_html(t)
-            ));
+        for tag in tags {
+            head.meta("property", "article:tag", tag);
         }
     }
-    tag(format!(
-        r#"<meta name="twitter:card" content="{}">"#,
-        if image.is_some() {
-            "summary_large_image"
-        } else {
-            "summary"
-        }
-    ));
+}
 
+/// What the page is, for search engines (schema.org, as JSON-LD).
+fn structured_data(meta: &SeoMeta, site: &SiteInfo, image: Option<&str>) -> serde_json::Value {
     let publisher_type = match site.publisher_type {
         "Organization" => "Organization",
         _ => "Person",
     };
     let publisher = json!({ "@type": publisher_type, "name": site.publisher_name });
-    let image_json = image
-        .as_deref()
-        .map_or(serde_json::Value::Null, |i| json!(i));
-    let structured = match meta.kind {
+    let data = match meta.kind {
         SeoKind::Website => json!({
             "@context": "https://schema.org",
             "@type": "WebSite",
@@ -193,9 +206,9 @@ pub fn render_head(meta: &SeoMeta, site: &SiteInfo) -> String {
             "mainEntityOfPage": meta.canonical_url,
             "datePublished": to_iso8601(published_at),
             "dateModified": updated_at.map(to_iso8601),
-            "image": image_json,
+            "image": image,
             "keywords": tags.join(", "),
-            "author": author.map_or(publisher.clone(), |name| without_empty_fields(json!({
+            "author": author.map_or(publisher.clone(), |name| remove_empty_fields(json!({
                 "@type": "Person",
                 "name": name,
                 "url": author_url.map(|url| absolute_url(url, site.base_url)),
@@ -203,18 +216,11 @@ pub fn render_head(meta: &SeoMeta, site: &SiteInfo) -> String {
             "publisher": publisher,
         }),
     };
-    let structured = without_empty_fields(structured);
-    // `</` inside a JSON string could close the <script> element early.
-    let structured = structured.to_string().replace("</", "<\\/");
-    tag(format!(
-        r#"<script type="application/ld+json">{structured}</script>"#
-    ));
-
-    head
+    remove_empty_fields(data)
 }
 
 /// Drop `null` and empty-string fields so structured data only states what is known.
-fn without_empty_fields(value: serde_json::Value) -> serde_json::Value {
+fn remove_empty_fields(value: serde_json::Value) -> serde_json::Value {
     match value {
         serde_json::Value::Object(map) => serde_json::Value::Object(
             map.into_iter()

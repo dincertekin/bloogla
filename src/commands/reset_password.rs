@@ -1,20 +1,21 @@
 //! `bloogla reset-password [EMAIL]`
 
-use crate::app::security::{hash_password, log_event, missing_password_rules, PASSWORD_RULES};
-use crate::db::users;
+use std::error::Error;
 
 use sqlx::SqlitePool;
-use std::error::Error;
+
+use crate::app::security::{PASSWORD_RULES, hash_password, log_event, unmet_password_rules};
+use crate::db::users;
 
 /// `bloogla reset-password [EMAIL]`: set a new password (for the first
 /// account when no email is given) and sign everyone out.
 pub async fn run(pool: &SqlitePool, email: Option<String>) -> Result<(), Box<dyn Error>> {
     let id = match email {
-        Some(email) => users::id_by_email(pool, &email).await,
-        None => users::owner_id(pool).await,
+        Some(email) => users::find_id_by_email(pool, &email).await,
+        None => users::find_owner_id(pool).await,
     };
     let id = id.ok_or("No matching account. Start the server to run setup.")?;
-    let email = users::email_of(pool, id).await;
+    let email = users::find_email(pool, id).await;
 
     println!("Setting a new password for {email}");
     println!("It needs:");
@@ -26,7 +27,7 @@ pub async fn run(pool: &SqlitePool, email: Option<String>) -> Result<(), Box<dyn
             .with_prompt("New password")
             .with_confirmation("Confirm password", "Passwords do not match")
             .interact()?;
-        let missing = missing_password_rules(&password);
+        let missing = unmet_password_rules(&password);
         if missing.is_empty() {
             break password;
         }
@@ -38,7 +39,7 @@ pub async fn run(pool: &SqlitePool, email: Option<String>) -> Result<(), Box<dyn
 
     users::set_password(pool, id, &hash_password(&password)?).await?;
     log_event("password_reset_from_command_line", &[("user", &email)]);
-    users::forget_all_sessions(pool).await;
+    users::revoke_all_sessions(pool).await;
 
     println!("Password updated. All existing sessions were signed out.");
     Ok(())

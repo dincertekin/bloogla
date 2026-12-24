@@ -1,0 +1,4 @@
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+# Names of products and formats, not code.
+doc-valid-idents = ["KaTeX", "MinIO", "QuickTime", "WebP", "WebM", "WordPress", "YouTube", ".."]

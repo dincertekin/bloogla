@@ -13,7 +13,8 @@ so a mistake can cost someone their site.
 
 - Wording and behaviour are polished and plain. No jargon, no
   exclamation-mark marketing.
-- The maintainer is learning Rust: keep code simple and explicit.
+- Any Rust developer should find their way around quickly: ordinary Rust, by
+  the rules in "Rust style" below. Plain code beats clever code.
 - When goals conflict: **performance, then security, then looks.** Never
   trade away anyone's data.
 
@@ -36,9 +37,9 @@ so a mistake can cost someone their site.
 - **Use the product's words:** post (never article), page, tag, person,
   theme, backup. Full names (`published_posts`, not `pp`), the same word for
   the same thing everywhere.
-- **Comments are for a beginner:** short and friendly. Explain why, or a Rust
-  detail that isn't obvious; never repeat the line. Each file starts with a
-  `//!` line saying what it's for.
+- **Comments say why,** in a short plain sentence, for a developer who knows
+  Rust but not Bloogla. Never repeat the code or explain the language. Each
+  file starts with a `//!` line saying what it's for.
 
 ## Commands
 
@@ -56,6 +57,30 @@ The visual editor (`admin/static/js/visual-editor.js`) is built from
 `admin/visual-editor/` with `npm install && npm run build`. Never edit the
 built file.
 
+## Rust style
+
+The [Rust Style Guide](https://doc.rust-lang.org/style-guide/) and
+[API Guidelines](https://rust-lang.github.io/api-guidelines/naming.html),
+checked by rustfmt and by Clippy's `pedantic` lints. The few lints that are
+off are in `Cargo.toml`, each with its reason.
+
+- **Names:** functions are verbs. Queries in `src/db/` are `find_*` (one row
+  or nothing), `list_*` (many), `count_*`, `create`, `update`, `delete`.
+  Yes/no functions and new `bool` fields start with `is_`, `has_` or `can_`.
+  The module is part of the name: `posts::find`, not `posts::find_post`.
+- **Imports:** three groups with a blank line between: `std`, other crates,
+  then `super` and `crate`.
+- **Errors:** each service has its own error enum (`BackupError`,
+  `UploadError`...) with `Display` and `Error`. Return those, never a
+  `String`, and never decide something by comparing a message's text. A check
+  of one form field may return its English sentence (`&'static str`).
+- **Public functions return a struct with named fields,** not a tuple of three
+  or more values, or of two that are easy to mix up.
+- **An exception to a lint** is `#[expect(..., reason = "...")]` on the
+  smallest item, not a wider `allow`.
+- **Renaming is for Rust only.** Form fields, settings keys, session keys,
+  column names and theme variables are saved data or public API.
+
 ## Where things are
 
 - `src/main.rs` → `src/commands/` (CLI) → `src/server/` (startup;
@@ -65,8 +90,9 @@ built file.
   `src/handlers/admin/mod.rs`.
 - `src/handlers/site/`: public pages, drawn by themes (Tera, loaded from
   `themes/` at runtime)
-- `src/db/`: every SQL query, one file per table. Handlers and services call
-  these; only backup/restore touch whole database files.
+- `src/db/`: every SQL query, one file per table (`posts/` is a folder, one
+  file per job). Handlers and services call these; only backup/restore touch
+  whole database files.
   `src/db/settings.rs` is the typed `Settings` struct with every default.
 - `src/services/`: email, backups, images, videos, import/export, themes,
   updates (GitHub check, signed self-update, restart)

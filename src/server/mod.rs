@@ -13,19 +13,20 @@ pub mod page_cache;
 pub mod routes;
 mod tls;
 
-use crate::app::config::Config;
-use crate::app::console;
-use crate::app::state::AppState;
-use crate::db::settings;
-
-use sqlx::SqlitePool;
 use std::net::SocketAddr;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
-use tower_sessions::session_store::ExpiredDeletion;
+
+use sqlx::SqlitePool;
 use tower_sessions::SessionManagerLayer;
+use tower_sessions::session_store::ExpiredDeletion;
 use tower_sessions_sqlx_store::SqliteStore;
+
+use crate::app::config::Config;
+use crate::app::console;
+use crate::app::state::AppState;
+use crate::db::settings;
 
 /// Log to stderr. In a terminal window a person is watching, only problems
 /// are logged, as tidy lines (progress is shown by `app::console`).
@@ -34,11 +35,11 @@ use tower_sessions_sqlx_store::SqliteStore;
 pub fn init_logging() {
     use tracing_subscriber::EnvFilter;
 
-    if crate::app::console::for_a_person() {
+    if console::is_interactive() {
         tracing_subscriber::fmt()
             .with_env_filter(EnvFilter::new("warn,sqlx=error,tower_sessions=error"))
             .with_writer(std::io::stderr)
-            .event_format(crate::app::console::FriendlyLog)
+            .event_format(console::FriendlyLog)
             .init();
         return;
     }
@@ -73,9 +74,12 @@ pub async fn run(config: Config, pool: SqlitePool) -> Result<(), Box<dyn std::er
         tracing::info!("{line}");
     }
     let setup_code = crate::handlers::admin::setup::prepare(&pool, &config.base_url).await?;
-    crate::db::users::give_addresses(&pool).await;
-    crate::services::backup::keep_old_off_switch(&pool, std::env::var("BLOOGLA_AUTO_BACKUP").ok())
-        .await;
+    crate::db::users::assign_missing_slugs(&pool).await;
+    crate::services::backup::migrate_auto_backup_variable(
+        &pool,
+        std::env::var("BLOOGLA_AUTO_BACKUP").ok(),
+    )
+    .await;
 
     let state = AppState {
         pool: pool.clone(),
@@ -83,8 +87,8 @@ pub async fn run(config: Config, pool: SqlitePool) -> Result<(), Box<dyn std::er
         themes: Arc::new(RwLock::new(crate::services::themes::Themes::load())),
         setup_pending: Arc::new(AtomicBool::new(setup_code.is_some())),
         setup_code: setup_code.unwrap_or_default().into(),
-        newer_release: Default::default(),
-        page_cache: Default::default(),
+        newer_release: Arc::default(),
+        page_cache: Arc::default(),
     };
     // Does nothing unless "Check for new versions every day" is on (Settings → Advanced).
     crate::services::updates::spawn_daily_check(state.clone());
@@ -97,11 +101,11 @@ pub async fn run(config: Config, pool: SqlitePool) -> Result<(), Box<dyn std::er
 
     spawn_maintenance(pool.clone(), session_store);
     crate::services::subscriptions::spawn_sender(state.clone());
-    tokio::spawn(crate::services::images::make_missing_thumbs(pool.clone()));
+    tokio::spawn(crate::services::images::create_missing_thumbs(pool.clone()));
     // Post views are counted in memory and saved every few seconds.
     crate::handlers::site::analytics::spawn_view_saver(pool.clone());
 
-    let app = routes::build(state.clone(), sessions)?;
+    let app = routes::build(state.clone(), sessions);
     let addr = SocketAddr::new(config.host, config.port);
     let listener = listen(addr)?;
     // The start screen (or a log line on servers), once the site answers.
@@ -109,25 +113,24 @@ pub async fn run(config: Config, pool: SqlitePool) -> Result<(), Box<dyn std::er
     settings::load(&pool).await;
     let folder = std::env::current_dir().unwrap_or_default();
     let ready = || {
-        console::start_screen(console::StartScreen {
+        console::start_screen(&console::StartScreen {
             site_url: &config.base_url,
             setup_url: state
                 .setup_pending
                 .load(std::sync::atomic::Ordering::Acquire)
                 .then(|| format!("{}/setup?code={}", config.base_url, state.setup_code)),
             folder: &folder,
-        })
+        });
     };
-    match &config.tls {
-        Some(tls_config) => tls::serve(app, listener, tls_config, shutdown_signal(), ready).await?,
-        None => {
-            tracing::info!("Listening on {addr} ({})", config.base_url);
-            ready();
-            let plain = axum_server::accept::DefaultAcceptor::new();
-            connections::server(listener, plain, shutdown_signal())?
-                .serve(app.into_make_service_with_connect_info::<SocketAddr>())
-                .await?;
-        }
+    if let Some(tls_config) = &config.tls {
+        tls::serve(app, listener, tls_config, shutdown_signal(), ready).await?;
+    } else {
+        tracing::info!("Listening on {addr} ({})", config.base_url);
+        ready();
+        let plain = axum_server::accept::DefaultAcceptor::new();
+        connections::build_server(listener, plain, shutdown_signal())?
+            .serve(app.into_make_service_with_connect_info::<SocketAddr>())
+            .await?;
     }
 
     crate::handlers::site::analytics::save_views(&pool).await;
@@ -141,11 +144,12 @@ pub async fn run(config: Config, pool: SqlitePool) -> Result<(), Box<dyn std::er
 
 /// Start listening on `addr`, or explain plainly why that isn't possible
 /// (the port is taken, or needs administrator rights).
-pub fn listen(addr: SocketAddr) -> Result<std::net::TcpListener, String> {
-    let listener =
-        std::net::TcpListener::bind(addr).map_err(|e| console::port_problem(addr.port(), &e))?;
+pub fn listen(addr: SocketAddr) -> std::io::Result<std::net::TcpListener> {
+    let listener = std::net::TcpListener::bind(addr).map_err(|e| {
+        std::io::Error::new(e.kind(), console::describe_port_error(addr.port(), &e))
+    })?;
     // Tokio needs it non-blocking.
-    listener.set_nonblocking(true).map_err(|e| e.to_string())?;
+    listener.set_nonblocking(true)?;
     Ok(listener)
 }
 
@@ -163,13 +167,13 @@ fn spawn_maintenance(pool: SqlitePool, session_store: SqliteStore) {
         loop {
             interval.tick().await;
             // Read every round, so turning it on or off needs no restart.
-            if crate::db::settings::load(&pool).await.auto_backup {
+            if settings::load(&pool).await.auto_backup {
                 crate::services::backup::run_daily_backup(&pool).await;
             }
             let uploads = std::path::Path::new(crate::services::images::UPLOAD_DIR);
             crate::services::storage::run_daily_copy(&pool, uploads).await;
-            crate::db::posts::delete_old_trash(&pool).await;
-            crate::db::subscribers::delete_unconfirmed(&pool).await;
+            crate::db::posts::purge_old_trash(&pool).await;
+            crate::db::subscribers::purge_unconfirmed(&pool).await;
             if let Err(e) = session_store.delete_expired().await {
                 tracing::error!("Could not remove expired sessions: {e}");
             }
@@ -197,9 +201,9 @@ async fn shutdown_signal() {
     let terminate = std::future::pending::<()>();
 
     tokio::select! {
-        _ = ctrl_c => {},
-        _ = terminate => {},
-        _ = crate::services::updates::restart_requested() => {},
+        () = ctrl_c => {},
+        () = terminate => {},
+        () = crate::services::updates::wait_for_restart_request() => {},
     }
     console::stopping();
 }

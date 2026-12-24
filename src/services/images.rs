@@ -6,14 +6,16 @@
 //! Every picture is resized for the web and stripped of metadata such as GPS
 //! location before it's saved.
 
-use crate::app::state::AppState;
-use crate::db::media::{self, NewMedia};
+use std::io::Cursor;
+use std::path::PathBuf;
 
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::{CompressionType, PngEncoder};
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
-use std::io::Cursor;
-use std::path::PathBuf;
+
+use super::media_error::MediaError;
+use crate::app::state::AppState;
+use crate::db::media::{self, NewMedia};
 
 /// Folder uploads are saved in, served at `/uploads`.
 pub const UPLOAD_DIR: &str = "uploads";
@@ -23,10 +25,6 @@ pub const MAX_UPLOAD_BYTES: usize = 20 * 1024 * 1024;
 /// ones than this make pages slow, so they're refused.
 const MAX_ANIMATION_BYTES: usize = 5 * 1024 * 1024;
 
-/// Why a picture was refused (English; `lang.t_owned` translates them).
-const TOO_MANY_PIXELS: &str =
-    "more than 12,000 pixels wide or tall: make it smaller and upload it again";
-const ANIMATION_TOO_LARGE: &str = "an animation larger than 5 MB makes pages slow to load: make it shorter or smaller, or post it as a video on YouTube or Vimeo";
 /// Larger photos are scaled down to fit this box.
 const MAX_DIMENSION: u32 = 2000;
 const JPEG_QUALITY: u8 = 85;
@@ -75,7 +73,11 @@ type Copy = (Vec<u8>, Option<Vec<u8>>);
 
 /// A copy of `img` `width` pixels wide. `None` when the image isn't wider
 /// than that.
-fn narrower_copy(img: &DynamicImage, output: Output, width: u32) -> Result<Option<Copy>, String> {
+fn resized_copy(
+    img: &DynamicImage,
+    output: Output,
+    width: u32,
+) -> Result<Option<Copy>, MediaError> {
     if img.width() <= width {
         return Ok(None);
     }
@@ -97,7 +99,7 @@ fn webp_copy(img: &DynamicImage, output: Output, original: &[u8]) -> Option<Vec<
         Ok(_) => None,
         Err(e) => {
             // The original is enough; the upload still works.
-            tracing::warn!("Could not make a WebP copy: {e}");
+            tracing::warn!("Could not make a WebP copy: {e:?}");
             None
         }
     }
@@ -105,7 +107,7 @@ fn webp_copy(img: &DynamicImage, output: Output, original: &[u8]) -> Option<Vec<
 
 /// `img` as WebP. Photos (`lossless` false) are compressed like the JPEG is;
 /// graphics stay pixel-exact, so text and sharp edges don't blur.
-fn encode_webp(img: &DynamicImage, lossless: bool) -> Result<Vec<u8>, String> {
+fn encode_webp(img: &DynamicImage, lossless: bool) -> Result<Vec<u8>, webp::WebPEncodingError> {
     // The image library's own buffers always hold width × height pixels,
     // which is what the WebP encoder checks.
     let encoded = if img.color().has_alpha() {
@@ -117,13 +119,11 @@ fn encode_webp(img: &DynamicImage, lossless: bool) -> Result<Vec<u8>, String> {
         webp::Encoder::from_rgb(&rgb, img.width(), img.height())
             .encode_simple(lossless, WEBP_QUALITY)
     };
-    encoded
-        .map(|webp| webp.to_vec())
-        .map_err(|e| format!("{e:?}"))
+    encoded.map(|webp| webp.to_vec())
 }
 
 /// Encode `img` as `output`.
-fn encode(img: &DynamicImage, output: Output) -> Result<Vec<u8>, String> {
+fn encode(img: &DynamicImage, output: Output) -> Result<Vec<u8>, MediaError> {
     let mut bytes = Vec::new();
     let result = match output {
         Output::Jpeg => {
@@ -141,32 +141,32 @@ fn encode(img: &DynamicImage, output: Output) -> Result<Vec<u8>, String> {
         }
         Output::WebP(lossless) => {
             return encode_webp(img, lossless).map_err(|e| {
-                tracing::warn!("Upload failed: {e}");
-                "could not encode image".to_string()
-            })
+                tracing::warn!("Upload failed: {e:?}");
+                MediaError::Encode
+            });
         }
     };
     result.map_err(|e| {
         tracing::warn!("Upload failed: {e}");
-        "could not encode image".to_string()
+        MediaError::Encode
     })?;
     Ok(bytes)
 }
 
 /// Check a picture, make its smaller copies and add it to the media library.
 /// Uploads and imports both come through here. Gives back its file name in
-/// `uploads/`, or why it was refused (English, for `lang.t_owned`).
+/// `uploads/`, or why it was refused.
 pub async fn add_image(
     state: &AppState,
     original_name: &str,
     data: Vec<u8>,
-) -> Result<String, String> {
+) -> Result<String, MediaError> {
     let processed = tokio::task::spawn_blocking(move || process_image(&data)).await;
     let image = match processed {
         Ok(result) => result?,
         Err(e) => {
             tracing::error!("Image processing crashed: {e}");
-            return Err("couldn't process this image".into());
+            return Err(MediaError::Crashed);
         }
     };
     save_image(state, original_name, image).await
@@ -179,15 +179,14 @@ pub async fn add_image(
 /// down to [`MAX_DIMENSION`], re-encoded (which also drops metadata such as
 /// GPS location) and given smaller copies for phones. Animations (GIF,
 /// animated WebP) are kept as they are, up to [`MAX_ANIMATION_BYTES`]; a
-/// WebP animation loses its metadata (see [`without_webp_metadata`]).
-fn process_image(data: &[u8]) -> Result<ProcessedImage, String> {
-    let format = image::guess_format(data)
-        .map_err(|_| "not a supported image (JPEG, PNG, GIF or WebP)".to_string())?;
+/// WebP animation loses its metadata (see [`strip_webp_metadata`]).
+fn process_image(data: &[u8]) -> Result<ProcessedImage, MediaError> {
+    let format = image::guess_format(data).map_err(|_| MediaError::NotAnImage)?;
     if !matches!(
         format,
         ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::Gif | ImageFormat::WebP
     ) {
-        return Err("not a supported image (JPEG, PNG, GIF or WebP)".to_string());
+        return Err(MediaError::NotAnImage);
     }
 
     let reader = || {
@@ -199,14 +198,14 @@ fn process_image(data: &[u8]) -> Result<ProcessedImage, String> {
         reader
     };
     // Its size first: a file can claim a huge picture to fill the memory.
-    let (width, height) = reader().into_dimensions().map_err(unreadable)?;
+    let (width, height) = reader().into_dimensions().map_err(decode_error)?;
     if is_animation(data, format) {
-        return keep_animation(data, format, width, height);
+        return process_animation(data, format, width, height);
     }
 
-    let mut decoder = reader().into_decoder().map_err(unreadable)?;
-    let orientation = decoder.orientation().map_err(unreadable)?;
-    let mut img = DynamicImage::from_decoder(decoder).map_err(unreadable)?;
+    let mut decoder = reader().into_decoder().map_err(decode_error)?;
+    let orientation = decoder.orientation().map_err(decode_error)?;
+    let mut img = DynamicImage::from_decoder(decoder).map_err(decode_error)?;
     img.apply_orientation(orientation);
     let resized = img.width() > MAX_DIMENSION || img.height() > MAX_DIMENSION;
     if resized {
@@ -223,14 +222,14 @@ fn process_image(data: &[u8]) -> Result<ProcessedImage, String> {
         ImageFormat::WebP => (Output::WebP(is_lossless_webp(data)), "webp", "image/webp"),
         _ => (Output::Png, "png", "image/png"),
     };
-    let (small, small_webp) = narrower_copy(&img, output, SMALL_WIDTH)?.unzip();
-    let (thumb, thumb_webp) = narrower_copy(&img, output, THUMB_WIDTH)?.unzip();
+    let (small, small_webp) = resized_copy(&img, output, SMALL_WIDTH)?.unzip();
+    let (thumb, thumb_webp) = resized_copy(&img, output, THUMB_WIDTH)?.unzip();
     // A WebP that didn't need resizing keeps its own bytes (without its
     // metadata): encoding it again would only lose quality.
     let bytes = match output {
-        Output::WebP(_) if !resized => without_webp_metadata(data).ok_or_else(|| {
+        Output::WebP(_) if !resized => strip_webp_metadata(data).ok_or_else(|| {
             tracing::warn!("Upload failed: WebP chunks don't add up");
-            "could not read image".to_string()
+            MediaError::UnreadableImage
         })?,
         _ => encode(&img, output)?,
     };
@@ -251,12 +250,12 @@ fn process_image(data: &[u8]) -> Result<ProcessedImage, String> {
 }
 
 /// What a picture that can't be read is called: too big, or broken.
-fn unreadable(error: image::ImageError) -> String {
+fn decode_error(error: image::ImageError) -> MediaError {
     tracing::warn!("Upload failed: {error}");
     if matches!(error, image::ImageError::Limits(_)) {
-        TOO_MANY_PIXELS.to_string()
+        MediaError::TooManyPixels
     } else {
-        "could not read image".to_string()
+        MediaError::UnreadableImage
     }
 }
 
@@ -265,32 +264,30 @@ fn is_animation(data: &[u8], format: ImageFormat) -> bool {
     use image::AnimationDecoder;
     match format {
         ImageFormat::Gif => image::codecs::gif::GifDecoder::new(Cursor::new(data))
-            .map(|gif| gif.into_frames().take(2).count() > 1)
-            .unwrap_or(false),
+            .is_ok_and(|gif| gif.into_frames().take(2).count() > 1),
         ImageFormat::WebP => image::codecs::webp::WebPDecoder::new(Cursor::new(data))
-            .map(|webp| webp.has_animation())
-            .unwrap_or(false),
+            .is_ok_and(|webp| webp.has_animation()),
         _ => false,
     }
 }
 
 /// An animation, kept as it is (resizing every frame would be slow and
 /// lose quality), if it's small enough to load quickly.
-fn keep_animation(
+fn process_animation(
     data: &[u8],
     format: ImageFormat,
     width: u32,
     height: u32,
-) -> Result<ProcessedImage, String> {
+) -> Result<ProcessedImage, MediaError> {
     if data.len() > MAX_ANIMATION_BYTES {
-        return Err(ANIMATION_TOO_LARGE.to_string());
+        return Err(MediaError::AnimationTooLarge);
     }
     let (extension, mime_type, bytes) = if format == ImageFormat::Gif {
         ("gif", "image/gif", data.to_vec())
     } else {
-        let bytes = without_webp_metadata(data).ok_or_else(|| {
+        let bytes = strip_webp_metadata(data).ok_or_else(|| {
             tracing::warn!("Upload failed: WebP chunks don't add up");
-            "could not read image".to_string()
+            MediaError::UnreadableImage
         })?;
         ("webp", "image/webp", bytes)
     };
@@ -339,7 +336,7 @@ fn is_lossless_webp(data: &[u8]) -> bool {
 /// size, the data, and a padding byte if the size is odd. Files with
 /// metadata start with a `VP8X` chunk whose flags say EXIF and XMP are
 /// there; those flags are cleared too.
-fn without_webp_metadata(data: &[u8]) -> Option<Vec<u8>> {
+fn strip_webp_metadata(data: &[u8]) -> Option<Vec<u8>> {
     const EXIF_FLAG: u8 = 0x08;
     const XMP_FLAG: u8 = 0x04;
 
@@ -386,13 +383,13 @@ fn without_webp_metadata(data: &[u8]) -> Option<Vec<u8>> {
 /// earlier) theirs, so cards on phones stay light on older sites too. Runs
 /// once in the background when Bloogla starts; images that already have a
 /// copy, or don't need one, are skipped.
-pub async fn make_missing_thumbs(pool: sqlx::SqlitePool) {
-    let missing = media::without_thumb(&pool, THUMB_WIDTH).await;
+pub async fn create_missing_thumbs(pool: sqlx::SqlitePool) {
+    let missing = media::list_without_thumb(&pool, THUMB_WIDTH).await;
     let mut made = 0;
     for (id, filename) in missing {
         let name = filename.clone();
-        let copy = tokio::task::spawn_blocking(move || thumb_for(&name)).await;
-        let Ok(Ok((thumb_filename, (bytes, webp)))) = copy else {
+        let copy = tokio::task::spawn_blocking(move || create_thumb(&name)).await;
+        let Ok(Some((thumb_filename, (bytes, webp)))) = copy else {
             tracing::warn!("Couldn't make a small copy of {filename}");
             continue;
         };
@@ -415,21 +412,20 @@ pub async fn make_missing_thumbs(pool: sqlx::SqlitePool) {
 }
 
 /// The 400-pixel copy of an uploaded image: its file name, its bytes and
-/// its WebP copy. Uploads are already upright and size-limited.
-fn thumb_for(filename: &str) -> Result<(String, Copy), String> {
-    let data =
-        std::fs::read(PathBuf::from(UPLOAD_DIR).join(filename)).map_err(|e| e.to_string())?;
-    let format = image::guess_format(&data).map_err(|e| e.to_string())?;
+/// its WebP copy. Uploads are already upright and size-limited. `None` when
+/// the image can't be read or isn't wider than that.
+fn create_thumb(filename: &str) -> Option<(String, Copy)> {
+    let data = std::fs::read(PathBuf::from(UPLOAD_DIR).join(filename)).ok()?;
+    let format = image::guess_format(&data).ok()?;
     let output = if format == ImageFormat::Jpeg {
         Output::Jpeg
     } else {
         Output::Png
     };
-    let img = image::load_from_memory_with_format(&data, format).map_err(|e| e.to_string())?;
-    let (bytes, webp) =
-        narrower_copy(&img, output, THUMB_WIDTH)?.ok_or("not wider than a small copy")?;
-    let (stem, extension) = filename.rsplit_once('.').ok_or("no file ending")?;
-    Ok((format!("{stem}-{THUMB_WIDTH}.{extension}"), (bytes, webp)))
+    let img = image::load_from_memory_with_format(&data, format).ok()?;
+    let copy = resized_copy(&img, output, THUMB_WIDTH).ok()??;
+    let (stem, extension) = filename.rsplit_once('.')?;
+    Some((format!("{stem}-{THUMB_WIDTH}.{extension}"), copy))
 }
 
 /// Write a processed image under a random name and record it in the library.
@@ -438,7 +434,7 @@ async fn save_image(
     state: &AppState,
     original_name: &str,
     image: ProcessedImage,
-) -> Result<String, String> {
+) -> Result<String, MediaError> {
     let name = crate::app::security::random_hex(12);
     let filename = format!("{name}.{}", image.extension);
     let small_filename = image
@@ -452,7 +448,7 @@ async fn save_image(
 
     tokio::fs::create_dir_all(UPLOAD_DIR).await.map_err(|e| {
         tracing::warn!("Upload failed: {e}");
-        "could not create upload folder".to_string()
+        MediaError::CreateFolder
     })?;
     let webp_filename = format!("{filename}.webp");
     let small_webp_filename = small_filename.as_ref().map(|name| format!("{name}.webp"));
@@ -468,7 +464,7 @@ async fn save_image(
             .await
             .map_err(|e| {
                 tracing::warn!("Upload failed: {e}");
-                "could not save file".to_string()
+                MediaError::Save
             })?;
     }
 
@@ -480,12 +476,12 @@ async fn save_image(
         original_name: &original_name,
         mime_type: image.mime_type,
         size_bytes: image.bytes.len() as i64,
-        width: Some(image.width as i64),
-        height: Some(image.height as i64),
+        width: Some(i64::from(image.width)),
+        height: Some(i64::from(image.height)),
     };
-    media::add(&state.pool, &new_media).await.map_err(|e| {
+    media::create(&state.pool, &new_media).await.map_err(|e| {
         tracing::error!("Failed to record upload: {e}");
-        "could not save to the media library".to_string()
+        MediaError::Library
     })?;
 
     Ok(filename)
@@ -633,6 +629,6 @@ mod tests {
         let (_, plain) = webp();
         let upload = with_location(&plain[12..]);
         // Cut inside the EXIF chunk, but keep the RIFF size claiming more.
-        assert!(without_webp_metadata(&upload[..upload.len() - 20]).is_none());
+        assert!(strip_webp_metadata(&upload[..upload.len() - 20]).is_none());
     }
 }

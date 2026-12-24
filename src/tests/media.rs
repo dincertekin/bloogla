@@ -1,9 +1,10 @@
 //! Uploading pictures: the smaller WebP copy browsers get instead.
 
-use super::TestSite;
 use axum::body::Body;
-use axum::http::{header, Request, StatusCode};
+use axum::http::{Request, StatusCode, header};
 use image::ImageEncoder;
+
+use super::TestSite;
 
 /// A photo-like JPEG (soft colours, some texture), as a camera might make.
 fn photo() -> Vec<u8> {
@@ -98,7 +99,7 @@ async fn older_images_get_their_small_copy() {
         .await
         .unwrap();
 
-    crate::services::images::make_missing_thumbs(site.pool.clone()).await;
+    crate::services::images::create_missing_thumbs(site.pool.clone()).await;
     let made: Option<String> = sqlx::query_scalar("SELECT thumb_filename FROM media WHERE id = ?")
         .bind(id)
         .fetch_one(&site.pool)
@@ -329,7 +330,7 @@ async fn a_picture_too_large_to_open_gets_a_plain_message() {
 fn crc32(bytes: &[u8]) -> u32 {
     let mut crc = 0xFFFF_FFFFu32;
     for &byte in bytes {
-        crc ^= byte as u32;
+        crc ^= u32::from(byte);
         for _ in 0..8 {
             crc = if crc & 1 == 1 {
                 (crc >> 1) ^ 0xEDB8_8320

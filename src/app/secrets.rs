@@ -8,12 +8,14 @@
 //! Keep `data/secret.key` together with your backups: without it, the mail
 //! server password has to be entered again and two-factor login set up again.
 
-use crate::app::security::{from_hex, to_hex};
+use std::fmt;
+use std::path::Path;
+use std::sync::OnceLock;
+
 use chacha20poly1305::aead::{Aead, Generate, KeyInit};
 use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
 
-use std::path::Path;
-use std::sync::OnceLock;
+use crate::app::security::{from_hex, to_hex};
 
 const KEY_FILE: &str = "data/secret.key";
 /// Marks an encrypted value, so plain values written earlier still read.
@@ -21,34 +23,53 @@ const PREFIX: &str = "enc:v1:";
 
 static CIPHER: OnceLock<ChaCha20Poly1305> = OnceLock::new();
 
+/// Why `data/secret.key` can't be used.
+#[derive(Debug)]
+pub enum KeyFileError {
+    Read(std::io::Error),
+    Create(std::io::Error),
+    Damaged,
+}
+
+impl fmt::Display for KeyFileError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Read(e) => write!(f, "Could not read {KEY_FILE}: {e}"),
+            Self::Create(e) => write!(f, "Could not create {KEY_FILE}: {e}"),
+            Self::Damaged => write!(f, "{KEY_FILE} is damaged"),
+        }
+    }
+}
+
+impl std::error::Error for KeyFileError {}
+
 /// Load the key from `data/secret.key`, creating it the first time.
-pub fn init() -> Result<(), String> {
+pub fn init() -> Result<(), KeyFileError> {
     let path = Path::new(KEY_FILE);
     let key = if path.exists() {
-        let hex =
-            std::fs::read_to_string(path).map_err(|e| format!("Could not read {KEY_FILE}: {e}"))?;
+        let hex = std::fs::read_to_string(path).map_err(KeyFileError::Read)?;
         from_hex(hex.trim())
             .filter(|k| k.len() == 32)
-            .ok_or(format!("{KEY_FILE} is damaged"))?
+            .ok_or(KeyFileError::Damaged)?
     } else {
         let key = Key::generate().to_vec();
-        write_private(path, &to_hex(&key))
-            .map_err(|e| format!("Could not create {KEY_FILE}: {e}"))?;
+        write_private_file(path, &to_hex(&key)).map_err(KeyFileError::Create)?;
         tracing::info!("Created {KEY_FILE}; keep it with your backups");
         key
     };
-    use_key(&key);
+    set_key(&key);
     Ok(())
 }
 
-fn use_key(key: &[u8]) {
+#[expect(clippy::expect_used, reason = "the key was checked")]
+fn set_key(key: &[u8]) {
     // `init` already checked the length, and the key in tests is 32 bytes.
     let key = Key::try_from(key).expect("the key is 32 bytes");
     let _ = CIPHER.set(ChaCha20Poly1305::new(&key));
 }
 
 /// Write a file only its owner can read.
-fn write_private(path: &Path, contents: &str) -> std::io::Result<()> {
+fn write_private_file(path: &Path, contents: &str) -> std::io::Result<()> {
     use std::io::Write;
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
@@ -58,6 +79,10 @@ fn write_private(path: &Path, contents: &str) -> std::io::Result<()> {
 }
 
 /// Encrypt a secret for storing. Empty stays empty.
+#[expect(
+    clippy::expect_used,
+    reason = "storing a secret unencrypted would be worse than stopping"
+)]
 pub fn encrypt(plain: &str) -> String {
     if plain.is_empty() {
         return String::new();
@@ -100,7 +125,7 @@ pub fn decrypt_sealed(stored: &str) -> Option<String> {
 /// Tests that store a secret use this fixed key instead of `data/secret.key`.
 #[cfg(test)]
 pub fn use_test_key() {
-    use_key(&[7u8; 32]);
+    set_key(&[7u8; 32]);
 }
 
 #[cfg(test)]
@@ -109,7 +134,7 @@ mod tests {
 
     #[test]
     fn secrets_round_trip_and_detect_tampering() {
-        use_key(&[7u8; 32]);
+        set_key(&[7u8; 32]);
         let stored = encrypt("hunter2");
         assert!(stored.starts_with(PREFIX) && !stored.contains("hunter2"));
         assert_ne!(

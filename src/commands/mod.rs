@@ -72,7 +72,7 @@ impl Command {
         keep_private(std::path::Path::new("data"));
         // A backup confirmed in Settings → Backup is put in place now,
         // before the database is opened.
-        crate::services::restore::finish_pending(&config.folder)?;
+        crate::services::restore::apply_pending(&config.folder)?;
         crate::app::secrets::init()?;
         let pool = crate::db::connect(&config.database_url).await?;
 
