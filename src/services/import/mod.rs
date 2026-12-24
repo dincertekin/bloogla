@@ -1,4 +1,4 @@
-//! Importing a site from WordPress (Settings → Import & export).
+//! Importing a site from WordPress (Settings → Backup).
 //!
 //! Two steps, like restoring a backup: [`check`] reads the uploaded export
 //! file and shows what's in it, without changing anything; [`start`] then

@@ -1,4 +1,4 @@
-//! Settings → Import & export: bringing a site in from WordPress and taking
+//! Settings → Backup: bringing a site in from WordPress and taking
 //! posts out. Admins only. The work is in `services/import/` and
 //! `services/export.rs`.
 

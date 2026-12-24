@@ -4,7 +4,7 @@
     </div>
     <div class="row-main">
         <span class="row-title">{% if user.name.is_empty() %}{{ user.email }}{% else %}{{ user.name }}{% endif %}</span>
-        {% if user.id == me.id %}<span class="badge badge-scheduled">{{ me.t("You") }}</span>{% endif %}
+        {% if user.id == me.id %}<span class="badge">{{ me.t("You") }}</span>{% endif %}
         <div class="row-meta" id="user-{{ user.id }}-meta" data-live>
             <span>{{ user.email }}</span>
             <span>{{ me.count(user.post_count, "{n} post", "{n} posts") }}</span>

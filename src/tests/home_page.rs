@@ -16,11 +16,7 @@ async fn newest_id(site: &TestSite) -> i64 {
 async fn choose_home_page(site: &mut TestSite, home_page: &str) -> super::Page {
     site.post(
         "/admin/settings/general",
-        &[
-            ("home_page", home_page),
-            ("posts_per_page", "1"),
-            ("nav_menu", ""),
-        ],
+        &[("home_page", home_page), ("posts_per_page", "1")],
     )
     .await
 }
@@ -60,9 +56,10 @@ async fn a_page_can_be_the_home_page_and_the_posts_move_to_blog() {
 
     // The admin marks it and suggests a menu link to the posts.
     let pages = site.get("/admin/pages").await;
-    assert!(pages.body.contains("badge-home"));
+    assert!(pages.body.contains(r#"<span class="badge">Home page"#));
     let settings = site.get("/admin/settings").await;
-    assert!(settings.body.contains(r#"value="/blog""#));
+    let appearance = site.get("/admin/themes").await;
+    assert!(appearance.body.contains(r#"value="/blog""#));
     assert!(settings.body.contains("Your posts are at /blog."));
 
     site.new_visitor();

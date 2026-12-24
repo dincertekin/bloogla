@@ -25,6 +25,9 @@ pub struct ThemesTemplate {
     /// A message after a change: `(kind, text)`, where kind is
     /// `success` or `error`.
     pub message: Option<(&'static str, String)>,
+    /// The links at the top of the site, one `Name | /address` per line.
+    pub nav_menu: String,
+    pub link_places: Vec<(String, String)>,
 }
 
 /// What happened, from the address after a redirect (`?activated=docs`).
@@ -51,7 +54,10 @@ async fn page_with(
         .unwrap_or_default();
     // The theme in use comes first; the others keep their order.
     themes.sort_by_key(|theme| theme.id != site.active_theme);
+    let link_places = link_places(state, &me).await;
     ThemesTemplate {
+        link_places,
+        nav_menu: site.nav_menu.clone(),
         blog_name: site.blog_name.clone(),
         me,
         active_theme: site.active_theme.clone(),
@@ -70,23 +76,39 @@ fn theme_name(state: &AppState, id: &str) -> String {
         .map_or_else(|| id.to_string(), |t| t.meta.name)
 }
 
-/// How many themes are installed. With just one there's nothing to choose,
-/// so "Appearance" goes straight to its options.
-fn theme_count(state: &AppState) -> usize {
-    state.themes.read().map_or(0, |themes| themes.list().len())
+/// Places on the site a link can lead to: `(name, address)`.
+async fn link_places(state: &AppState, me: &CurrentUser) -> Vec<(String, String)> {
+    let site = settings::load(&state.pool).await;
+    let mut places = vec![(me.t("Home").to_string(), "/".to_string())];
+    if site.home_page.is_some() {
+        places.push((me.t("Blog").to_string(), "/blog".to_string()));
+    }
+    places.push((me.t("Archive").to_string(), "/archive".to_string()));
+    let public_pages = crate::db::posts::public_pages(&state.pool).await;
+    for page in public_pages {
+        if site.home_page == Some(page.id) {
+            continue; // it's "Home" now
+        }
+        let url = crate::server::routes::post_path(&page.slug, true);
+        places.push((page.title, url));
+    }
+    // Like the pages above: only categories and tags the site shows, or the
+    // link would be "not found" and the menu would show a draft's tag.
+    for category in crate::db::categories::listed(&state.pool).await {
+        places.push((category.name, format!("/category/{}", category.slug)));
+    }
+    for tag in crate::db::tags::listed(&state.pool).await {
+        places.push((tag.name, format!("/tag/{}", tag.slug)));
+    }
+    places
 }
 
-/// GET /admin/themes -> "Appearance": the active theme's options, or the
-/// installed themes to choose from when there's more than one.
+/// GET /admin/themes -> "Appearance": the installed themes and the menu.
 pub async fn page(
     State(state): State<AppState>,
     Extension(me): Extension<CurrentUser>,
     Query(done): Query<Done>,
 ) -> Response {
-    if theme_count(&state) <= 1 && done.activated.is_none() {
-        let active = settings::load(&state.pool).await.active_theme.clone();
-        return Redirect::to(&format!("/admin/themes/{active}/options")).into_response();
-    }
     let message = done.activated.map(|id| {
         (
             "success",
@@ -129,8 +151,8 @@ pub struct OptionsTemplate {
     /// Each option with its current value.
     pub fields: Vec<OptionField>,
     pub message: Option<(&'static str, String)>,
-    /// True when other themes are installed (then there's a link to them).
-    pub other_themes: bool,
+    /// For its lists of links.
+    pub link_places: Vec<(String, String)>,
 }
 
 pub struct OptionField {
@@ -172,13 +194,14 @@ pub async fn options_page(
         })
         .collect();
     let message = saved.saved.map(|_| ("success", me.t("Saved.").to_string()));
+    let link_places = link_places(&state, &me).await;
     OptionsTemplate {
+        link_places,
         blog_name: site.blog_name.clone(),
         me,
         theme,
         fields,
         message,
-        other_themes: theme_count(&state) > 1,
     }
     .into_response()
 }
@@ -219,6 +242,7 @@ pub async fn save_options(
 
     if fields.iter().any(|f| f.error.is_some()) {
         let message = me.t("Some values need fixing.").to_string();
+        let link_places = link_places(&state, &me).await;
         return (
             StatusCode::UNPROCESSABLE_ENTITY,
             OptionsTemplate {
@@ -227,7 +251,7 @@ pub async fn save_options(
                 theme,
                 fields,
                 message: Some(("error", message)),
-                other_themes: theme_count(&state) > 1,
+                link_places,
             },
         )
             .into_response();

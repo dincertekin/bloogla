@@ -15,7 +15,7 @@
             <div>
                 <strong>{{ message.name }}</strong>
                 <span class="form-hint">{{ message.email }}</span>
-                {% if message.is_new %}<span class="badge badge-home">{{ me.t("New") }}</span>{% endif %}
+                {% if message.is_new %}<span class="badge">{{ me.t("New") }}</span>{% endif %}
             </div>
             <div class="prose" style="font-size: 0.9rem; margin: 0.35rem 0">{{ message.html|safe }}</div>
             <div class="row-meta">

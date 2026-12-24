@@ -6,7 +6,7 @@
             <span>{{ me.count(row.post_count, "{n} post", "{n} posts") }}</span>
         </div>
         <details class="row-details">
-            <summary>{{ me.t("Description") }}</summary>
+            <summary>{{ me.t("Description") }}{% include "icons/down.svg" %}</summary>
             <form hx-post="/admin/categories/{{ row.category.id }}" hx-target="find .form-status" hx-swap="innerHTML">
                 <textarea name="description" class="form-control" rows="2" maxlength="300"
                     aria-label="{{ me.tv("Description of {name}", row.category.name) }}">{{ row.category.description }}</textarea>
@@ -17,7 +17,9 @@
             </form>
         </details>
     </div>
-    <div class="row-actions">
+    {% let row_name = row.category.name.as_str() %}
+    {% include "row_more.html" %}
+    <div class="row-menu">
         {% if row.post_count > 0 %}
         <a href="/category/{{ row.category.slug }}" target="_blank" class="btn btn-ghost btn-sm">{{ me.t("View") }}</a>
         {% endif %}

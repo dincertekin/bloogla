@@ -1,20 +1,31 @@
 {% extends "layout.html" %}
 {% block title %}{% if post.id != 0 %}{{ post.title }}{% else if post.is_page %}{{ me.t("New page") }}{% else %}{{ me.t("New post") }}{% endif %}{% endblock %}
 {% block content %}
-<a href="{{ admin_path }}" class="back-link">
-    {% include "icons/back.svg" %}
-    {% if post.is_page %}{{ me.t("All pages") }}{% else %}{{ me.t("All posts") }}{% endif %}
-</a>
+<!-- Stays at the top while scrolling, so saving is never far away. The buttons
+     belong to the form below; the one that's clicked says what the post becomes.
+     "Save draft" comes first: that's the one Enter in a field uses. -->
+<div class="editor-bar">
+    <a href="{{ admin_path }}" class="back-link">
+        {% include "icons/back.svg" %}
+        {% if post.is_page %}{{ me.t("All pages") }}{% else %}{{ me.t("All posts") }}{% endif %}
+    </a>
+    <span class="editor-state" id="editor-state" data-live>{% if self.is_draft() %}{{ me.t("Draft") }}{% else if let Some(path) = public_path %}<a href="{{ path }}" target="_blank">{{ me.t("View it on your site") }}</a>{% else %}{{ me.t("Scheduled") }}{% endif %}</span>
+    <span class="editor-note" data-save-note role="status"></span>
+    <div class="editor-buttons" id="save-buttons" data-live>
+        {% if self.is_draft() %}
+        <button type="submit" form="editor-form" name="status" value="draft" class="btn btn-ghost btn-sm" data-save title="{{ me.t("Ctrl+S or ⌘S also saves.") }}">{{ me.t("Save draft") }}</button>
+        <button type="submit" form="editor-form" name="status" value="published" class="btn btn-primary btn-sm" data-publish
+            data-text-publish="{{ me.t("Publish") }}" data-text-schedule="{{ me.t("Schedule") }}">{{ me.t("Publish") }}</button>
+        {% else %}
+        <button type="submit" form="editor-form" name="status" value="published" class="btn btn-primary btn-sm" data-save title="{{ me.t("Ctrl+S or ⌘S also saves.") }}">{{ me.t("Save") }}</button>
+        {% endif %}
+    </div>
+</div>
 
 <!-- Parts marked data-live are refreshed after saving without a reload (editor.js). -->
 <div id="save-status" data-live>
 {% if let Some(err) = error %}
 <div class="alert alert-error" role="alert">{{ err }}</div>
-{% endif %}
-{% if saved %}
-<div class="alert alert-success" role="status">
-    {{ me.t("Saved.") }}{% if let Some(path) = public_path %} <a href="{{ path }}" target="_blank" style="color: inherit">{{ me.t("View it on your site") }}</a>.{% endif %}
-</div>
 {% endif %}
 {% if pictures_without_description > 0 %}
 <div class="alert alert-info" role="status">
@@ -34,7 +45,7 @@
 <!-- The title field is the page's real heading; this names the page for screen readers. -->
 <h1 class="visually-hidden">{% if post.id != 0 %}{{ post.title }}{% else if post.is_page %}{{ me.t("New page") }}{% else %}{{ me.t("New post") }}{% endif %}</h1>
 
-<form id="editor-form" method="POST" data-post-id="{{ post.id }}"
+<form id="editor-form" method="POST" data-post-id="{{ post.id }}" data-timezone="{{ timezone }}"
     data-text-unsaved-from="{{ me.t("You have unsaved changes from {when}.") }}"
     data-text-loaded-version="{{ me.t("Loaded the version from {date}. Save to keep it.") }}"
     data-text-dismiss="{{ me.t("Dismiss") }}"
@@ -86,43 +97,52 @@
                 </div>
             </div>
 
-            <!-- Formatting buttons for the visual editor (see admin/static/js/editor.js). -->
-            <div class="format-bar" role="toolbar" aria-label="{{ me.t("Formatting") }}" aria-controls="visual-editor">
-                <button type="button" data-format="heading" title="{{ me.t("Heading") }}" aria-label="{{ me.t("Heading") }}">{% include "icons/heading.svg" %}</button>
-                <span class="format-sep" aria-hidden="true"></span>
-                <button type="button" data-format="bold" title="{{ me.t("Bold") }} (⌘B)" aria-label="{{ me.t("Bold") }}">{% include "icons/bold.svg" %}</button>
-                <button type="button" data-format="italic" title="{{ me.t("Italic") }} (⌘I)" aria-label="{{ me.t("Italic") }}">{% include "icons/italic.svg" %}</button>
-                <button type="button" data-format="code" title="{{ me.t("Code") }}" aria-label="{{ me.t("Code") }}">{% include "icons/code.svg" %}</button>
-                <button type="button" data-format="subscript" title="{{ me.t("Subscript") }} (⌘,)" aria-label="{{ me.t("Subscript") }}">{% include "icons/subscript.svg" %}</button>
-                <button type="button" data-format="superscript" title="{{ me.t("Superscript") }} (⌘.)" aria-label="{{ me.t("Superscript") }}">{% include "icons/superscript.svg" %}</button>
-                <span class="format-sep" aria-hidden="true"></span>
-                <button type="button" data-format="link" title="{{ me.t("Link") }} (⌘K)" aria-label="{{ me.t("Link") }}">{% include "icons/link.svg" %}</button>
-                <button type="button" data-picker="insert" title="{{ me.t("Insert image") }}" aria-label="{{ me.t("Insert image") }}">{% include "icons/image.svg" %}</button>
-                <button type="button" data-format="video" title="{{ me.t("Video") }}" aria-label="{{ me.t("Video") }}">{% include "icons/video.svg" %}</button>
-                <button type="button" data-format="contactForm" title="{{ me.t("Contact form") }}" aria-label="{{ me.t("Contact form") }}">{% include "icons/mail.svg" %}</button>
-                <span class="format-sep" aria-hidden="true"></span>
-                <button type="button" data-format="bullets" title="{{ me.t("Bulleted list") }}" aria-label="{{ me.t("Bulleted list") }}">{% include "icons/bullets.svg" %}</button>
-                <button type="button" data-format="numbers" title="{{ me.t("Numbered list") }}" aria-label="{{ me.t("Numbered list") }}">{% include "icons/numbers.svg" %}</button>
-                <button type="button" data-format="quote" title="{{ me.t("Quote") }}" aria-label="{{ me.t("Quote") }}">{% include "icons/quote.svg" %}</button>
-                <button type="button" data-format="divider" title="{{ me.t("Divider") }}" aria-label="{{ me.t("Divider") }}">{% include "icons/divider.svg" %}</button>
-            </div>
             <!-- What gets saved: the post as Markdown, kept up to date by the editor. -->
             <textarea id="content" name="content" hidden>{{ post.content }}</textarea>
-            <div id="visual-editor" class="visual-editor prose"></div>
+            <div class="writing" data-writing>
+                <div id="visual-editor" class="visual-editor prose"></div>
+                <!-- Formatting shows over selected words, and "+" beside an empty
+                     line (see "Formatting and adding" in editor.js). -->
+                <div class="format-bar" role="toolbar" aria-label="{{ me.t("Formatting") }}" aria-controls="visual-editor" hidden>
+                    <button type="button" data-format="heading" title="{{ me.t("Heading") }}" aria-label="{{ me.t("Heading") }}">{% include "icons/heading.svg" %}</button>
+                    <button type="button" data-format="bold" title="{{ me.t("Bold") }} (⌘B)" aria-label="{{ me.t("Bold") }}">{% include "icons/bold.svg" %}</button>
+                    <button type="button" data-format="italic" title="{{ me.t("Italic") }} (⌘I)" aria-label="{{ me.t("Italic") }}">{% include "icons/italic.svg" %}</button>
+                    <button type="button" data-format="link" title="{{ me.t("Link") }} (⌘K)" aria-label="{{ me.t("Link") }}">{% include "icons/link.svg" %}</button>
+                    <span class="format-sep" aria-hidden="true"></span>
+                    <button type="button" data-format="bullets" title="{{ me.t("Bulleted list") }}" aria-label="{{ me.t("Bulleted list") }}">{% include "icons/bullets.svg" %}</button>
+                    <button type="button" data-format="numbers" title="{{ me.t("Numbered list") }}" aria-label="{{ me.t("Numbered list") }}">{% include "icons/numbers.svg" %}</button>
+                    <button type="button" data-format="quote" title="{{ me.t("Quote") }}" aria-label="{{ me.t("Quote") }}">{% include "icons/quote.svg" %}</button>
+                    <span class="format-sep" aria-hidden="true"></span>
+                    <button type="button" data-format="code" title="{{ me.t("Code") }}" aria-label="{{ me.t("Code") }}">{% include "icons/code.svg" %}</button>
+                    <button type="button" data-format="subscript" title="{{ me.t("Subscript") }} (⌘,)" aria-label="{{ me.t("Subscript") }}">{% include "icons/subscript.svg" %}</button>
+                    <button type="button" data-format="superscript" title="{{ me.t("Superscript") }} (⌘.)" aria-label="{{ me.t("Superscript") }}">{% include "icons/superscript.svg" %}</button>
+                </div>
+                <div class="insert" data-insert hidden>
+                    <button type="button" class="insert-open" data-insert-open aria-haspopup="menu" aria-expanded="false"
+                        aria-label="{{ me.t("Add to the text") }}" title="{{ me.t("Add to the text") }}">{% include "icons/plus.svg" %}</button>
+                    <div class="insert-menu" role="menu" aria-label="{{ me.t("Add to the text") }}" hidden>
+                        <button type="button" role="menuitem" data-picker="insert">{% include "icons/image.svg" %}{{ me.t("Image") }}</button>
+                        <button type="button" role="menuitem" data-format="video">{% include "icons/video.svg" %}{{ me.t("Video") }}</button>
+                        <button type="button" role="menuitem" data-format="contactForm">{% include "icons/mail.svg" %}{{ me.t("Contact form") }}</button>
+                        <button type="button" role="menuitem" data-format="heading">{% include "icons/heading.svg" %}{{ me.t("Heading") }}</button>
+                        <button type="button" role="menuitem" data-format="bullets">{% include "icons/bullets.svg" %}{{ me.t("Bulleted list") }}</button>
+                        <button type="button" role="menuitem" data-format="numbers">{% include "icons/numbers.svg" %}{{ me.t("Numbered list") }}</button>
+                        <button type="button" role="menuitem" data-format="quote">{% include "icons/quote.svg" %}{{ me.t("Quote") }}</button>
+                        <button type="button" role="menuitem" data-format="code">{% include "icons/code.svg" %}{{ me.t("Code") }}</button>
+                        <button type="button" role="menuitem" data-format="divider">{% include "icons/divider.svg" %}{{ me.t("Divider") }}</button>
+                        <!-- The boxes of the site's theme are added here (editor.js). -->
+                        <template data-box-item><button type="button" role="menuitem">{% include "icons/box.svg" %}</button></template>
+                    </div>
+                </div>
+            </div>
             <div id="preview" class="preview-pane prose" hidden></div>
         </div>
 
         <aside>
             <section class="card panel">
                 <h2 class="panel-title">{{ me.t("Publish") }}</h2>
-                <div class="form-group">
-                    <label for="status">{{ me.t("Status") }}</label>
-                    <select id="status" name="status" class="form-control">
-                        <option value="draft" {% if post.status == "draft" %}selected{% endif %}>{{ me.t("Draft") }}</option>
-                        <option value="published" {% if post.status == "published" %}selected{% endif %}>{{ me.t("Published") }}</option>
-                        <option value="scheduled" {% if post.status == "scheduled" %}selected{% endif %}>{{ me.t("Scheduled") }}</option>
-                    </select>
-                </div>
+                <!-- A draft goes out right away, unless a date is chosen. -->
+                <button type="button" class="link-button is-quiet publish-later" data-publish-later hidden>{{ me.t("Publish later") }}</button>
                 <div class="form-group" id="date-group">
                     <label for="published_at">{{ me.t("Publish date") }}</label>
                     <input type="datetime-local" id="published_at" name="published_at" class="form-control"
@@ -184,8 +204,11 @@
                 </label>
                 {% endif %}
                 </div>
-                <button type="submit" class="btn btn-primary" style="width: 100%">{{ me.t("Save") }}</button>
-                <p class="form-hint" style="margin-top: 0.5rem; text-align: center" data-save-note aria-live="polite">{{ me.t("Ctrl+S or ⌘S also saves.") }}</p>
+                <div id="make-draft" data-live>
+                {% if !self.is_draft() %}
+                <button type="submit" name="status" value="draft" class="btn btn-secondary btn-sm" style="width: 100%">{{ me.t("Make draft") }}</button>
+                {% endif %}
+                </div>
             </section>
 
             <section class="card panel">

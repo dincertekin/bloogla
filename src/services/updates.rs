@@ -1,6 +1,6 @@
 //! Updating Bloogla from GitHub, like WordPress's "update available".
 //!
-//! - **Settings → Updates** has "Check for updates", which asks GitHub for the
+//! - **Settings → Advanced** has "Check for updates", which asks GitHub for the
 //!   latest release of github.com/dincertekin/bloogla, and two checkboxes
 //!   (both off at first): check every day, and install new versions
 //!   automatically. Nothing is checked when the server starts.
@@ -113,7 +113,7 @@ pub fn spawn_daily_check(state: AppState) {
                 Ok(Some(release)) => {
                     crate::app::console::activity_tv(
                         crate::app::console::Kind::Note,
-                        "Bloogla {version} is available. Install it in Settings → Updates.",
+                        "Bloogla {version} is available. Install it in Settings → Advanced.",
                         &release.version,
                     );
                     if site.update_install_auto && install_method() == InstallMethod::Itself {

@@ -1,4 +1,4 @@
-//! Settings → Subscribers: letting readers get new posts by email, and the
+//! Settings → Email: letting readers get new posts by email, and the
 //! list of people who subscribed. Admins only. The form under posts is in
 //! `handlers/site/subscribe.rs`, sending in `services/subscriptions.rs`.
 
@@ -86,7 +86,7 @@ pub async fn save_settings(
             alert(
                 me.lang,
                 "error",
-                "Set up email first (Settings → Email): new posts are sent from it.",
+                "Set up email first: new posts are sent from it.",
             ),
         )
             .into_response();

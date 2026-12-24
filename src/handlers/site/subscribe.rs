@@ -1,5 +1,5 @@
 //! Subscribing to new posts by email: the form on the site (when it's on
-//! in Settings → Subscribers), the link that confirms, and unsubscribing.
+//! in Settings → Email), the link that confirms, and unsubscribing.
 //! Sending is in `services/subscriptions.rs`.
 
 use super::{base_context, private_head};

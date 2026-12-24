@@ -1,4 +1,4 @@
-//! Subscribers as a CSV file (Settings → Subscribers): writing the list out,
+//! Subscribers as a CSV file (Settings → Email): writing the list out,
 //! and reading one from another newsletter service or a spreadsheet.
 
 /// The largest file read (hundreds of thousands of addresses).

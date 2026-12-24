@@ -1,4 +1,4 @@
-//! Taking posts and pages out (Settings → Import & export → Export), for
+//! Taking posts and pages out (Settings → Backup → Export), for
 //! moving to another blog tool. Drafts are included. (To keep a copy of the
 //! whole site, people use Backup instead.)
 //!

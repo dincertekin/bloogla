@@ -104,7 +104,7 @@ reply with your own `comments.html`, send the comment's `id` as `parent_id`.
 
 **Email subscriptions:** put `{{ subscribe_form | safe }}` at the end of a
 post, before the comments. It's the "Get new posts by email" form when the
-owner turned subscriptions on (Settings → Subscribers), and empty otherwise.
+owner turned subscriptions on (Settings → Email), and empty otherwise.
 Since 1.6 every page has it, so it also works in a footer (`layout.html`);
 show it once on a page. It uses the comment form's classes plus `contact-form` and
 `subscribe-form`, so it looks like your contact form. Added in Bloogla 1.4.
@@ -132,7 +132,7 @@ templates read `theme_options.<name>`:
 [[options]]
 name = "accent_color"
 label = "Accent color"
-type = "color"   # text, textarea, color, checkbox, select (with choices = [...]) or image
+type = "color"   # text, textarea, links, color, checkbox, select (with choices = [...]) or image
 default = "#2563eb"
 hint = "Used for links, buttons and highlights."
 ```
@@ -144,6 +144,17 @@ hint = "Used for links, buttons and highlights."
 Values are checked before they're saved (colors look like `#2563eb`, images
 come from Media or `https://`, a select only takes its choices), so they're
 safe in styles.
+
+`links` is a list of links, like the menu: the owner fills in a name and an
+address on each row (Bloogla 1.7 and later). The template gets one
+`Name | /address` per line:
+
+```html
+{% for line in theme_options.footer_links | split(pat="\n") %}
+{% set parts = line | split(pat="|") %}
+{% if parts | length > 1 %}<a href="{{ parts.1 | trim }}">{{ parts.0 | trim }}</a>{% endif %}
+{% endfor %}
+```
 
 Every bundled theme has the same six, so switching themes keeps the same
 choices: `logo`, `color_scheme` ("Follow the visitor's device", "Always

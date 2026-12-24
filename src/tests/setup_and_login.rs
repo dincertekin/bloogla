@@ -169,13 +169,13 @@ async fn every_admin_screen_opens() {
     }
 
     let dashboard = site.get("/admin").await;
-    assert!(dashboard.body.contains("Get your site ready"));
+    assert!(dashboard.body.contains("Hide the first steps"));
     site.post("/admin/checklist/hide", &[]).await;
     assert!(!site
         .get("/admin")
         .await
         .body
-        .contains("Get your site ready"));
+        .contains("Hide the first steps"));
 }
 
 #[tokio::test]

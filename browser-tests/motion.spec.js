@@ -92,6 +92,7 @@ test("ticking a post or moving one to the trash doesn't push the list down", asy
     await expect(page.locator("[data-bulk-bar]")).toBeVisible();
     expect(await top()).toBe(before);
     await page.click("[data-bulk-clear]");
+    await list.locator("[data-item]").first().hover();
     await list.getByRole("button", { name: "Move to trash" }).first().click();
     await expect(page.locator("#trash-notice")).toContainText("moved to the trash");
     expect(await top()).toBe(before);
@@ -115,6 +116,48 @@ test("Undo brings the last post back where it was, after deleting several", asyn
     await expect(titles.filter({ hasText: "Second" })).toBeVisible();
     await expect(page.locator("#trash-notice")).toBeEmpty();
     expect(await titles.allTextContents()).toEqual(before.filter((name) => name !== "Third"));
+});
+
+test("a post opens from anywhere in its row, and its links become fields", async ({ page }) => {
+    await page.goto(`${address}/admin/posts/new`);
+    await page.locator(".editor-title").fill("Rows");
+    await page.keyboard.press("ControlOrMeta+s");
+    await expect(page).toHaveURL(/\/edit$/);
+    await page.goto(`${address}/admin/posts`);
+    const row = page.locator("#post-list [data-item]", { hasText: "Rows" });
+    await row.locator(".row-pick").click();
+    await expect(row.locator(".row-pick")).toBeChecked();
+    const { x, y, width, height } = await row.boundingBox();
+    await page.mouse.click(x + width / 2, y + height - 4);
+    await expect(page).toHaveURL(/\/edit$/);
+
+    // The menu: a name and an address on each row.
+    await page.goto(`${address}/admin/themes#menu`);
+    await page.getByRole("button", { name: "Add a link" }).click();
+    await page.locator("[data-menu-label]").last().fill("Bread");
+    await page.locator("[data-menu-url]").last().fill("/bread");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.locator(".form-status")).toContainText("Saved");
+    await page.goto(address);
+    await expect(page.getByRole("link", { name: "Bread" }).first()).toHaveAttribute("href", "/bread");
+});
+
+test("on a touch screen, … opens what can be done with a post", async ({ browser }) => {
+    const context = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
+    await context.addCookies(signedIn);
+    const page = await context.newPage();
+    await page.goto(`${address}/admin/posts/new`);
+    await page.locator(".editor-title").fill("Fingers");
+    await page.getByRole("button", { name: "Save draft" }).tap();
+    await expect(page).toHaveURL(/\/edit$/);
+    await page.goto(`${address}/admin/posts`);
+    const row = page.locator("#post-list [data-item]", { hasText: "Fingers" });
+    const trash = row.getByRole("button", { name: "Move to trash" });
+    await expect(trash).toBeHidden();
+    await row.getByRole("button", { name: "More for “Fingers”" }).tap();
+    await trash.tap();
+    await expect(page.locator("#trash-notice")).toContainText("Fingers");
+    await context.close();
 });
 
 test("clicking quickly from page to page never loses a click", async ({ page }) => {

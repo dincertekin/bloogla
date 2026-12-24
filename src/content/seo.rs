@@ -234,7 +234,7 @@ pub fn absolute_url(url: &str, base_url: &str) -> String {
     }
 }
 
-// ---- Code the owner adds to every page (Settings → Code & ads) ----
+// ---- Code the owner adds to every page (Settings → Advanced) ----
 
 /// The longest code for every page kept (room for an analytics, an ads and
 /// a consent snippet together).

@@ -380,11 +380,16 @@ impl PostForm {
         slug: String,
         tz: chrono_tz::Tz,
     ) -> Post {
-        // Only known statuses are stored; anything else publishes.
-        let status = match self.status.as_deref().map(str::trim) {
-            Some("draft") => "draft",
-            Some("scheduled") => "scheduled",
-            _ => "published",
+        let published_at =
+            crate::content::text::normalize_datetime(self.published_at.as_deref(), tz);
+        let now = chrono::Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
+        // Anything but a draft is published; a date to come makes it wait.
+        let status = if self.status.as_deref().map(str::trim) == Some("draft") {
+            "draft"
+        } else if published_at > now {
+            "scheduled"
+        } else {
+            "published"
         };
         Post {
             id,
@@ -394,10 +399,7 @@ impl PostForm {
             summary: crate::content::text::short_summary(&self.summary),
             cover_image: self.cover_image.clone().filter(|c| !c.trim().is_empty()),
             status: status.to_string(),
-            published_at: crate::content::text::normalize_datetime(
-                self.published_at.as_deref(),
-                tz,
-            ),
+            published_at,
             is_page,
             author_id,
             version: self.version.unwrap_or(0),

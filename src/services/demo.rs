@@ -444,7 +444,7 @@ const RELEASE_1_4: &str = "Bloogla 1.4 is out. The highlights:
 - **A Dashboard you arrange.** Drag the boxes into your own order and hide the ones you don't need.
 - **A feed for each tag**, like [/tag/rust/rss.xml](/tag/rust/rss.xml).
 
-Update from Settings → Updates. As always, download a backup first.";
+Update from Settings → Advanced. As always, download a backup first.";
 
 const IDEAS: &str = "Not public yet, just notes.
 

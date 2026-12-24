@@ -1,12 +1,10 @@
 {% extends "layout.html" %}
 {% block title %}{{ me.t("Appearance") }}{% endblock %}
 {% block content %}
-{% if other_themes %}
 <a href="/admin/themes" class="back-link">
     {% include "icons/back.svg" %}
     {{ me.t("All themes") }}
 </a>
-{% endif %}
 
 <div class="page-header">
     <div>
@@ -39,10 +37,13 @@
         </span>
     </label>
     {% else %}
-    <div class="form-group">
+    <div class="form-group{% if field.option.is_links() %} wide{% endif %}">
         <label for="{{ id }}">{{ me.lang.t_owned(field.option.label) }}</label>
         {% if field.option.is_textarea() %}
         <textarea id="{{ id }}" name="{{ field.option.name }}" class="form-control" rows="4">{{ field.value }}</textarea>
+        {% else if field.option.is_links() %}
+        {% let links_id = id.as_str() %}{% let links_name = field.option.name.as_str() %}{% let links_value = field.value.as_str() %}
+        {% include "links_editor.html" %}
         {% else if field.option.is_color() %}
         <div class="color-field">
             <input type="color" id="{{ id }}" name="{{ field.option.name }}" value="{{ field.value }}" />
@@ -77,11 +78,15 @@
     {% endfor %}
 
     {% if !fields.is_empty() %}
-    <button type="submit" class="btn btn-primary">{{ me.t("Save changes") }}</button>
+    <div class="form-end">
+        <button type="submit" class="btn btn-primary">{{ me.t("Save changes") }}</button>
+    </div>
     {% endif %}
 </form>
+{% include "links_rows.html" %}
 {% endblock %}
 
 {% block scripts %}
+<script src="/static/js/links.js"></script>
 <script src="/static/js/theme-options.js"></script>
 {% endblock %}

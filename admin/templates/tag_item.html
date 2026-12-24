@@ -6,7 +6,9 @@
             <span>{{ me.count(row.post_count, "{n} post", "{n} posts") }}</span>
         </div>
     </div>
-    <div class="row-actions">
+    {% let row_name = row.tag.name.as_str() %}
+    {% include "row_more.html" %}
+    <div class="row-menu">
         {% if row.post_count > 0 %}
         <a href="/tag/{{ row.tag.slug }}" target="_blank" class="btn btn-ghost btn-sm">{{ me.t("View") }}</a>
         {% endif %}

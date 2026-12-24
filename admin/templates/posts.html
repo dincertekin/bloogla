@@ -84,13 +84,13 @@
             {% if row.post.status == "draft" %}
             <span class="badge badge-draft">{{ me.t("Draft") }}</span>
             {% else if row.public_path.is_none() && row.days_in_trash.is_none() %}
-            <span class="badge badge-scheduled">{{ me.t("Scheduled") }}</span>
+            <span class="badge">{{ me.t("Scheduled") }}</span>
             {% endif %}
             {% if row.is_home_page %}
-            <span class="badge badge-home">{{ me.t("Home page") }}</span>
+            <span class="badge">{{ me.t("Home page") }}</span>
             {% endif %}
             {% if row.is_pinned %}
-            <span class="badge badge-home">{{ me.t("Pinned") }}</span>
+            <span class="badge">{{ me.t("Pinned") }}</span>
             {% endif %}
 
             <div class="row-meta">
@@ -121,8 +121,8 @@
             </div>
         </div>
 
+        {% if row.days_in_trash.is_some() %}
         <div class="row-actions">
-            {% if row.days_in_trash.is_some() %}
             <button type="button" class="btn btn-secondary btn-sm" hx-post="{{ admin_path }}/{{ row.post.id }}/restore"
                 hx-target="#post-{{ row.post.id }}" hx-swap="delete swap:260ms">{{ me.t("Restore") }}</button>
             <button type="button" class="btn btn-ghost-danger btn-sm" data-delete-url="{{ admin_path }}/{{ row.post.id }}"
@@ -130,15 +130,19 @@
                 data-confirm-text="{{ me.tv("“{title}” will be removed permanently.", row.post.title) }}">
                 {{ me.t("Delete permanently") }}
             </button>
-            {% else %}
+        </div>
+        {% else %}
+        <!-- The title opens the editor; the rest shows when it's needed (row-menu in admin.js). -->
+        {% let row_name = row.post.title.as_str() %}
+        {% include "row_more.html" %}
+        <div class="row-menu">
             {% if let Some(path) = row.public_path %}
             <a href="{{ path }}" target="_blank" class="btn btn-ghost btn-sm">{{ me.t("View") }}</a>
             {% endif %}
-            <a href="{{ admin_path }}/{{ row.post.id }}/edit" class="btn btn-secondary btn-sm">{{ me.t("Edit") }}</a>
             <button type="button" class="btn btn-ghost-danger btn-sm" hx-post="{{ admin_path }}/{{ row.post.id }}/trash"
                 hx-target="#post-{{ row.post.id }}" hx-swap="delete swap:260ms">{{ me.t("Move to trash") }}</button>
-            {% endif %}
         </div>
+        {% endif %}
     </div>
     {% endfor %}
 </div>

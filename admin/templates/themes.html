@@ -12,6 +12,13 @@
 <div class="alert alert-{{ kind }}">{{ text }}</div>
 {% endif %}
 
+<!-- "Tabs" in admin/static/js/admin.js -->
+<nav class="filter-tabs" role="tablist" data-tabs hidden>
+    <a href="#theme" role="tab" data-tab="theme">{{ me.t("Theme") }}</a>
+    <a href="#menu" role="tab" data-tab="menu">{{ me.t("Menu") }}</a>
+</nav>
+
+<div data-tab-panel="theme">
 <div class="theme-grid">
     {% for theme in themes %}
     <div class="theme-card {% if theme.id == active_theme %}theme-card-active{% endif %}" id="theme-{{ theme.id }}">
@@ -43,7 +50,7 @@
 
             <div class="theme-actions">
                 {% if theme.id == active_theme %}
-                <button type="button" class="btn btn-secondary btn-sm" disabled>{{ me.t("Active") }}</button>
+                <span class="theme-active">{% include "icons/check.svg" %}{{ me.t("Active") }}</span>
                 {% else if theme.error.is_none() %}
                 <form method="POST" action="/admin/themes/activate">
                     <input type="hidden" name="theme" value="{{ theme.id }}" />
@@ -51,14 +58,36 @@
                 </form>
                 {% endif %}
                 {% if theme.error.is_none() && !theme.meta.options.is_empty() %}
-                <div class="theme-links">
-                    <a href="/admin/themes/{{ theme.id }}/options" class="btn btn-ghost btn-sm">{{ me.t("Customize") }}</a>
-                </div>
+                <a href="/admin/themes/{{ theme.id }}/options" class="btn {% if theme.id == active_theme %}btn-secondary{% else %}btn-ghost{% endif %} btn-sm">{{ me.t("Customize") }}</a>
                 {% endif %}
             </div>
         </div>
     </div>
     {% endfor %}
 </div>
+</div>
 
+<div data-tab-panel="menu">
+<form hx-post="/admin/settings/general" hx-target="find .form-status" hx-swap="innerHTML">
+    <section class="card">
+        <h2 class="section-title">{{ me.t("Menu") }}</h2>
+        <input type="hidden" name="menu_card" value="1" />
+        <div class="form-group">
+            <label class="visually-hidden" for="nav_menu">{{ me.t("Menu") }}</label>
+            <p class="form-hint">{{ me.t("The links at the top of your site. Pick one of your pages, categories or tags, or paste any web address.") }}</p>
+            {% let links_id = "nav_menu" %}{% let links_name = "nav_menu" %}{% let links_value = nav_menu.as_str() %}
+            {% include "links_editor.html" %}
+        </div>
+        <div class="form-end">
+            <button type="submit" class="btn btn-primary">{{ me.t("Save changes") }}</button>
+            <div class="form-status"></div>
+        </div>
+    </section>
+</form>
+</div>
+{% include "links_rows.html" %}
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/links.js"></script>
 {% endblock %}

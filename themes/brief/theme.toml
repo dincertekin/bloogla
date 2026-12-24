@@ -1,6 +1,6 @@
 name = "Brief"
 author = "Bloogla Team"
-version = "1.2.1"
+version = "1.2.2"
 description = "Clear, professional news for a business or project: a strong logo header, a lead story and a column of short news."
 preview_image = "static/preview.svg"
 
@@ -59,4 +59,4 @@ name = "last_link_as_button"
 label = "Show the last menu link as a button"
 type = "checkbox"
 default = true
-hint = "Good for a “Contact us” link: add it last to the menu in Settings → Site."
+hint = "Good for a “Contact us” link: add it last to the menu in Appearance → Menu."

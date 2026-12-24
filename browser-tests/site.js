@@ -4,7 +4,8 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
-const PORT = process.env.BLOOGLA_TEST_PORT || "18473";
+// Files run side by side, each with a site of its own.
+const PORT = Number(process.env.BLOOGLA_TEST_PORT || 18473) + Number(process.env.TEST_PARALLEL_INDEX || 0);
 const PROGRAM = path.resolve(__dirname, "../target/debug/bloogla" + (process.platform === "win32" ? ".exe" : ""));
 
 const address = `http://localhost:${PORT}`;

@@ -52,7 +52,7 @@ async fn a_trashed_post_leaves_the_site_and_can_come_back() {
     assert!(trash.contains("Old opening hours"));
     assert!(trash.contains("Moved to the trash today"));
     // Not on the site, but not "Scheduled" either.
-    assert!(!trash.contains("badge-scheduled"));
+    assert!(!trash.contains(r#"<span class="badge">Scheduled"#));
     assert!(trash.contains("deleted for good after 30 days"));
 
     // Undo puts it back as it was.

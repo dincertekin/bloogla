@@ -20,7 +20,7 @@
 //! - `restore`: restoring a backup .zip
 //! - `security`: CSRF, security headers, caching
 //! - `settings`: saving settings and your profile
-//! - `site_health`: the Dashboard's Site health card
+//! - `site_health`: the site's health in the Dashboard's To do
 //! - `subscriptions`: readers getting new posts by email
 //! - `themes`: every bundled theme draws every page
 //! - `upgrades`: databases from other versions

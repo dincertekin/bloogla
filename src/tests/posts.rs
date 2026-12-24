@@ -169,8 +169,8 @@ async fn tags_used_only_by_drafts_stay_private() {
         assert_eq!(page.status, StatusCode::SEE_OTHER);
     }
 
-    // Settings only suggests tags the site shows for the menu.
-    let settings = site.get("/admin/settings").await;
+    // Only tags the site shows are suggested for the menu.
+    let settings = site.get("/admin/themes").await;
     assert!(settings.body.contains("/tag/travel"));
     assert!(!settings.body.contains("/tag/project-falcon"));
 
@@ -205,7 +205,8 @@ async fn publish_times_are_typed_in_the_site_time_zone() {
         &[
             ("title", "Morning Post"),
             ("content", "Text"),
-            ("status", "scheduled"),
+            // What the Publish button sends: the date makes it wait.
+            ("status", "published"),
             ("published_at", "2030-06-01T09:00"),
         ],
     )
@@ -215,6 +216,11 @@ async fn publish_times_are_typed_in_the_site_time_zone() {
         .await
         .unwrap();
     assert_eq!(stored, "2030-06-01 06:00:00");
+    let status: String = sqlx::query_scalar("SELECT status FROM posts")
+        .fetch_one(&site.pool)
+        .await
+        .unwrap();
+    assert_eq!(status, "scheduled");
 
     let id: i64 = sqlx::query_scalar("SELECT id FROM posts")
         .fetch_one(&site.pool)
@@ -225,6 +231,23 @@ async fn publish_times_are_typed_in_the_site_time_zone() {
         editor.body.contains("value=\"2030-06-01T09:00\""),
         "shown in local time"
     );
+
+    // Saved again with a date that has passed, it's out.
+    site.post(
+        &format!("/admin/posts/{id}/edit"),
+        &[
+            ("title", "Morning Post"),
+            ("content", "Text"),
+            ("status", "published"),
+            ("published_at", "2020-06-01T09:00"),
+        ],
+    )
+    .await;
+    let status: String = sqlx::query_scalar("SELECT status FROM posts")
+        .fetch_one(&site.pool)
+        .await
+        .unwrap();
+    assert_eq!(status, "published");
 }
 
 #[tokio::test]

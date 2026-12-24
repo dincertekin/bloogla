@@ -1,5 +1,5 @@
-//! The settings page: site details, reading options and email.
-//! Each card on the page saves separately.
+//! The settings page: site details, reading options and email. Each card
+//! saves separately, and so does the menu (Appearance → Menu).
 
 use super::{alert, saved_and_reload};
 use crate::app::models::CurrentUser;
@@ -19,8 +19,6 @@ use serde::Deserialize;
 #[template(path = "settings.html")]
 pub struct SettingsTemplate {
     pub blog_name: String,
-    /// Places on the site the menu can link to: `(name, address)`.
-    pub menu_suggestions: Vec<(String, String)>,
     pub me: CurrentUser,
     pub blog_description: String,
     /// The page shown at `/` (0: the latest posts), and the pages to pick
@@ -28,7 +26,6 @@ pub struct SettingsTemplate {
     pub home_page: i64,
     pub pages: Vec<(i64, String)>,
     pub posts_per_page: String,
-    pub nav_menu: String,
     pub show_views: bool,
     pub email: EmailSettings,
     pub comments: String,
@@ -46,17 +43,17 @@ pub struct SettingsTemplate {
     pub news_site: bool,
     /// Settings → Backup: the daily copy on the server.
     pub auto_backup: bool,
-    /// Settings → Subscribers.
+    /// Settings → Email.
     pub subscribers: super::subscribers::SubscribersCard,
     /// Settings → Backup: copying backups to storage elsewhere.
     pub storage: super::backup::StorageCard,
     /// Settings → Backup → Restore (always the upload form here).
     pub restore: super::backup::RestoreCard,
-    /// Settings → Import & export → Import.
+    /// Settings → Backup → Import.
     pub import: super::import_export::ImportCard,
-    /// Settings → Redirects.
+    /// Settings → Advanced.
     pub redirects: Vec<super::redirects::RedirectRow>,
-    /// Settings → Updates.
+    /// Settings → Advanced.
     pub update: super::updates::UpdateStatus,
 }
 
@@ -91,6 +88,8 @@ pub struct GeneralSettingsForm {
     /// A page's id, or empty for the latest posts.
     pub home_page: Option<String>,
     pub posts_per_page: Option<String>,
+    /// Sent by Appearance → Menu, also when the menu is empty.
+    pub menu_card: Option<String>,
     pub nav_menu: Option<String>,
     /// Checkbox: show view counts on the public site.
     pub show_views: Option<String>,
@@ -151,39 +150,17 @@ pub async fn page(
     Extension(me): Extension<CurrentUser>,
 ) -> impl IntoResponse {
     let site = settings::load(&state.pool).await;
-    let mut menu_suggestions = vec![(me.t("Home").to_string(), "/".to_string())];
-    if site.home_page.is_some() {
-        menu_suggestions.push((me.t("Blog").to_string(), "/blog".to_string()));
-    }
-    menu_suggestions.push((me.t("Archive").to_string(), "/archive".to_string()));
-    let public_pages = crate::db::posts::public_pages(&state.pool).await;
-    let pages = public_pages
-        .iter()
-        .map(|page| (page.id, page.title.clone()))
+    let pages = crate::db::posts::public_pages(&state.pool)
+        .await
+        .into_iter()
+        .map(|page| (page.id, page.title))
         .collect();
-    for page in public_pages {
-        if site.home_page == Some(page.id) {
-            continue; // it's "Home" now
-        }
-        let url = crate::server::routes::post_path(&page.slug, true);
-        menu_suggestions.push((page.title, url));
-    }
-    // Like the pages above: only categories and tags the site shows, or the
-    // link would be "not found" and the menu would show a draft's tag.
-    for category in crate::db::categories::listed(&state.pool).await {
-        menu_suggestions.push((category.name, format!("/category/{}", category.slug)));
-    }
-    for tag in crate::db::tags::listed(&state.pool).await {
-        menu_suggestions.push((tag.name, format!("/tag/{}", tag.slug)));
-    }
     SettingsTemplate {
         blog_name: site.blog_name.clone(),
-        menu_suggestions,
         blog_description: site.blog_description.clone(),
         home_page: site.home_page.unwrap_or(0),
         pages,
         posts_per_page: site.posts_per_page.to_string(),
-        nav_menu: site.nav_menu.clone(),
         show_views: site.show_views,
         email: EmailSettings {
             host: site.smtp_host.clone(),
@@ -315,6 +292,19 @@ pub async fn update_general(
         ]);
     }
 
+    // Appearance → Menu
+    if form.menu_card.is_some() {
+        let nav_menu = form.nav_menu.unwrap_or_default().trim().to_string();
+        let menu_lines = nav_menu.lines().filter(|l| !l.trim().is_empty()).count();
+        if settings::parse_menu(&nav_menu).len() != menu_lines {
+            return settings_error(
+                me.lang,
+                "Each menu link needs a name and an address that starts with / or https://.",
+            );
+        }
+        values.push(("nav_menu", nav_menu));
+    }
+
     // "Reading" card (always sends posts_per_page)
     if let Some(per_page) = form.posts_per_page {
         let posts_per_page = match per_page.trim() {
@@ -329,14 +319,6 @@ pub async fn update_general(
                 }
             },
         };
-        let nav_menu = form.nav_menu.unwrap_or_default().trim().to_string();
-        let menu_lines = nav_menu.lines().filter(|l| !l.trim().is_empty()).count();
-        if settings::parse_menu(&nav_menu).len() != menu_lines {
-            return settings_error(
-                me.lang,
-                "Each menu link needs a name and an address that starts with / or https://.",
-            );
-        }
         let home_page = match form.home_page.as_deref().map(str::trim) {
             None | Some("" | "0") => String::new(),
             Some(id) => {
@@ -361,7 +343,6 @@ pub async fn update_general(
         values.extend([
             ("home_page", home_page),
             ("posts_per_page", posts_per_page),
-            ("nav_menu", nav_menu),
             ("show_views", form.show_views.is_some().to_string()),
             (
                 "comments",

@@ -1,7 +1,7 @@
-//! The dashboard: a "Get your site ready" list for new sites, then boxes each
-//! person can reorder or hide (Customize): site health (HTTPS, backups,
-//! email, updates), totals, views over the last 30 days, referring sites and
-//! top posts.
+//! The dashboard: boxes each person can reorder or hide (Customize). Readers
+//! come first (views over the last 30 days), then "To do": what's waiting for
+//! an answer, what to fix (HTTPS, backups, email, updates) and the first steps
+//! for a new site. Then top posts, referring sites and totals.
 
 use crate::app::models::CurrentUser;
 use crate::app::state::AppState;
@@ -26,10 +26,12 @@ const CHART_PAD: f64 = 10.0;
 pub struct DashboardTemplate {
     pub blog_name: String,
     pub me: CurrentUser,
-    /// The boxes below the checklist, in this person's order.
+    /// The boxes, in this person's order.
     pub sections: Vec<Section>,
-    /// Whether the site is safe and looked after (admins only).
-    pub health: Vec<HealthRow>,
+    /// Whether the site is safe and looked after (admins only): what to fix,
+    /// and what's fine.
+    pub problems: Vec<HealthRow>,
+    pub healthy: Vec<HealthRow>,
     pub welcome: bool,
     pub total_posts: i64,
     pub total_drafts: i64,
@@ -43,28 +45,38 @@ pub struct DashboardTemplate {
     /// Sites that sent visitors in the last 30 days.
     pub referrers: Vec<(String, i64)>,
     pub max_referrer: i64,
-    /// First steps for a new site (admins only; empty once hidden or done).
-    pub checklist: Vec<Step>,
-    pub steps_done: usize,
+    /// First steps still to do on a new site (admins only; empty once hidden).
+    pub steps: Vec<Step>,
+}
+
+impl DashboardTemplate {
+    /// Whether anything is waiting for this person.
+    fn nothing_to_do(&self) -> bool {
+        self.me.badges.pending_comments == 0
+            && self.me.badges.new_messages == 0
+            && self.problems.is_empty()
+            && self.steps.is_empty()
+    }
 }
 
 /// A box on the Dashboard that each person can move or hide (Customize).
 pub struct Section {
-    /// `health`, `stats`, `views`, `referrers` or `top_posts`.
+    /// `views`, `health` (To do), `top_posts`, `referrers` or `stats`.
     pub id: &'static str,
     /// Its name in the Customize panel.
     pub name: &'static str,
     pub shown: bool,
 }
 
-/// Every box, in the usual order. Site health is for admins only.
-const SECTIONS: [&str; 5] = ["health", "stats", "views", "referrers", "top_posts"];
+/// Every box, in the usual order. "To do" keeps the id it had as "Site
+/// health", so everyone's saved order still works; authors have nothing in it.
+const SECTIONS: [&str; 5] = ["views", "health", "top_posts", "referrers", "stats"];
 
 /// The boxes `me` may see, in the order they saved (`stats,-views,...`, a
 /// `-` for hidden ones). Boxes missing from what they saved, like ones added
 /// in a later version, come at the end, shown.
 fn sections(me: &CurrentUser, saved: &str) -> Vec<Section> {
-    let allowed = |id: &str| id != "health" || me.is_admin();
+    let allowed = |id: &str| id != "health" || me.can_edit_all();
     let mut ids: Vec<(&'static str, bool)> = Vec::new();
     for part in saved.split(',') {
         let (id, shown) = match part.trim().strip_prefix('-') {
@@ -88,7 +100,7 @@ fn sections(me: &CurrentUser, saved: &str) -> Vec<Section> {
         .map(|(id, shown)| Section {
             id,
             name: match id {
-                "health" => me.t("Site health"),
+                "health" => me.t("To do"),
                 "stats" => me.t("Totals"),
                 "views" => me.t("Last 30 days"),
                 "referrers" => me.t("Where readers come from"),
@@ -132,7 +144,7 @@ pub async fn save_layout(
     }
 }
 
-/// One line of "Site health": something that's fine, or something to fix.
+/// One line about the site's health: something that's fine, or something to fix.
 pub struct HealthRow {
     pub ok: bool,
     pub text: String,
@@ -140,10 +152,10 @@ pub struct HealthRow {
     pub link: Option<(String, &'static str)>,
 }
 
-/// Days without a daily backup before Site health says something's wrong.
+/// Days without a daily backup before "To do" says something's wrong.
 const BACKUP_LATE_DAYS: i64 = 2;
 
-/// "Site health": HTTPS, backups (and their copy in storage), email and updates, for admins.
+/// The site's health: HTTPS, backups (and their copy in storage), email and updates, for admins.
 async fn site_health(state: &AppState, me: &CurrentUser) -> Vec<HealthRow> {
     if !me.is_admin() {
         return Vec::new();
@@ -241,7 +253,7 @@ async fn site_health(state: &AppState, me: &CurrentUser) -> Vec<HealthRow> {
     }
 
     let email = !site.smtp_host.is_empty();
-    // "Get your site ready" already asks for it while that list shows.
+    // The first steps already ask for it while they show.
     if email || site.checklist_hidden {
         rows.push(HealthRow {
             ok: email,
@@ -285,18 +297,18 @@ async fn site_health(state: &AppState, me: &CurrentUser) -> Vec<HealthRow> {
     rows
 }
 
-/// One item of "Get your site ready".
+/// One of the first steps on a new site.
 pub struct Step {
     pub text: &'static str,
     /// Why it matters, in one short sentence.
     pub hint: &'static str,
     /// Where to do it.
     pub url: &'static str,
-    pub done: bool,
+    done: bool,
 }
 
-/// The first steps, and whether each is done.
-async fn checklist(state: &AppState, me: &CurrentUser) -> Vec<Step> {
+/// The first steps that aren't done yet.
+async fn first_steps(state: &AppState, me: &CurrentUser) -> Vec<Step> {
     let site = settings::load(&state.pool).await;
     if !me.is_admin() || site.checklist_hidden {
         return Vec::new();
@@ -339,14 +351,10 @@ async fn checklist(state: &AppState, me: &CurrentUser) -> Vec<Step> {
             done: two_factor,
         },
     ];
-    if steps.iter().all(|s| s.done) {
-        Vec::new()
-    } else {
-        steps
-    }
+    steps.into_iter().filter(|step| !step.done).collect()
 }
 
-/// POST /admin/checklist/hide -> Stop showing "Get your site ready".
+/// POST /admin/checklist/hide -> Stop showing the first steps.
 pub async fn hide_checklist(State(state): State<AppState>) -> Redirect {
     if let Err(e) = settings::save(&state.pool, &[("checklist_hidden", "true".into())]).await {
         tracing::error!("Failed to hide the checklist: {e}");
@@ -405,16 +413,19 @@ pub async fn page(
     let referrers = analytics::top_referrers(&state.pool).await;
     let max_referrer = referrers.first().map(|(_, v)| *v).unwrap_or(1).max(1);
 
-    let health = site_health(&state, &me).await;
+    let (healthy, problems) = site_health(&state, &me)
+        .await
+        .into_iter()
+        .partition(|row| row.ok);
     let saved_layout = crate::db::users::dashboard_layout(&state.pool, me.id).await;
     let sections = sections(&me, &saved_layout);
 
     let blog_name = settings::load(&state.pool).await.blog_name.clone();
-    let checklist = checklist(&state, &me).await;
-    let steps_done = checklist.iter().filter(|s| s.done).count();
+    let steps = first_steps(&state, &me).await;
 
     DashboardTemplate {
-        health,
+        problems,
+        healthy,
         sections,
         blog_name,
         me,
@@ -429,7 +440,6 @@ pub async fn page(
         chart_start,
         referrers,
         max_referrer,
-        checklist,
-        steps_done,
+        steps,
     }
 }

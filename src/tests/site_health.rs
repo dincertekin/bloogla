@@ -1,4 +1,5 @@
-//! The Dashboard's "Site health" card: what's fine and what to fix.
+//! The health of the site in the Dashboard's "To do": what to fix, and
+//! what's fine folded away under it.
 
 use super::TestSite;
 use axum::http::StatusCode;
@@ -7,8 +8,8 @@ use axum::http::StatusCode;
 async fn site_health_says_what_to_fix() {
     let mut site = TestSite::with_owner().await;
     let dashboard = site.get("/admin").await.body;
-    assert!(dashboard.contains("Site health"));
-    // "Get your site ready" already asks for email, so it isn't asked twice.
+    assert!(dashboard.contains("To do"));
+    // The first steps already ask for email, so it isn't asked twice.
     let no_email = "so you won&#x27;t hear about new comments";
     assert!(!dashboard.contains(no_email));
     site.post("/admin/checklist/hide", &[]).await;
@@ -29,6 +30,7 @@ async fn site_health_says_what_to_fix() {
     .unwrap();
     let dashboard = site.get("/admin").await.body;
     assert!(dashboard.contains("Email is set up."));
+    assert!(dashboard.contains("Everything else is fine"));
     assert!(dashboard.contains("Daily backups are off."));
     assert!(dashboard.contains("/admin/settings#backup"));
 }
@@ -50,7 +52,7 @@ async fn only_admins_see_site_health() {
         dashboard.contains("How your site is doing."),
         "signed in as the author"
     );
-    assert!(!dashboard.contains("Site health"));
+    assert!(!dashboard.contains("To do"));
 }
 
 #[tokio::test]

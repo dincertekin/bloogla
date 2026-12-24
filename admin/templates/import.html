@@ -1,4 +1,4 @@
-<!-- Settings → Import & export → Import. Also sent alone after each step,
+<!-- Settings → Backup → Import. Also sent alone after each step,
      and every second while an import runs (handlers/admin/import_export.rs). -->
 <section class="card" id="import" data-steps {% if import.running.is_some() %}hx-get="/admin/import" hx-trigger="every 1s"
     hx-swap="outerHTML"{% endif %}>
@@ -24,7 +24,7 @@
         <div class="import-row">
             <div>{{ author.name }}<small>{{ author.email }} · {{ me.count(author.posts, "{n} post", "{n} posts") }}</small></div>
             {% if let Some(name) = author.found %}
-            <div><span class="badge badge-published">{{ me.t("Found") }}</span> {{ me.tv("{name}, already on this site", name) }}</div>
+            <div><span class="badge">{{ me.t("Found") }}</span> {{ me.tv("{name}, already on this site", name) }}</div>
             {% else %}
             <div><span class="badge badge-draft">{{ me.t("Not here") }}</span> {{ me.t("Their posts will be yours. Add them in People first to keep their name on them.") }}</div>
             {% endif %}

@@ -70,7 +70,7 @@ browser-tests/       a few tests in a real browser, for the admin's JavaScript
 
 ### Follow one click
 
-Here is **Settings → Redirects → Add redirect**, start to finish. Every admin
+Here is **Settings → Advanced → Add redirect**, start to finish. Every admin
 screen works the same way.
 
 1. `admin/templates/settings.html`: the form has `hx-post="/admin/redirects"`.
@@ -119,7 +119,7 @@ Three Rust patterns you'll see everywhere:
 
 GitHub Actions then runs every test, on Linux and Windows, and stops if one
 fails. Then it builds the Linux and Windows programs, signs them,
-publishes the release (running sites see it in Settings → Updates) and the
+publishes the release (running sites see it in Settings → Advanced) and the
 Docker image `ghcr.io/dincertekin/bloogla`.
 
 **The signing key.** Sites only install programs signed with it. The public

@@ -80,18 +80,27 @@ export function boxView({ node, editor, getPos, box, tools }) {
         dom.replaceChildren(shown);
     }
 
-    async function drawAndShow() {
+    // `first`: when the box appears; its fields may be open already by then.
+    async function drawAndShow(first = false) {
         const wanted = shortcode;
         if (!drawn.has(wanted)) {
             const html = await draw(wanted);
             if (html !== null) drawn.set(wanted, html);
         }
         // Something else happened in the meantime.
-        if (wanted === shortcode) show();
+        if (wanted === shortcode && !(first && open)) show();
+    }
+
+    // An empty line takes its place, ready for something else.
+    function remove() {
+        const at = getPos();
+        editor.commands.insertContentAt({ from: at, to: at + 1 }, { type: "paragraph" });
+        editor.commands.setTextSelection(at + 1);
+        editor.view.focus();
     }
 
     function edit() {
-        if (open) return;
+        if (open || !(box.text || box.settings.length)) return;
         open = true;
         const height = dom.offsetHeight;
         const parts = parseBox(shortcode);
@@ -101,11 +110,7 @@ export function boxView({ node, editor, getPos, box, tools }) {
         const head = make("div", "theme-box-head");
         head.append(
             make("b", "", box.label),
-            makeButton("btn btn-ghost btn-sm", words.remove, () => {
-                const at = getPos();
-                editor.commands.deleteRange({ from: at, to: at + 1 });
-                editor.view.focus();
-            }),
+            makeButton("btn btn-ghost btn-sm", words.remove, remove),
             makeButton("btn btn-primary btn-sm", words.done, done),
         );
         const fields = make("div", "theme-box-fields");
@@ -202,6 +207,9 @@ export function boxView({ node, editor, getPos, box, tools }) {
 
     async function done() {
         if (!open) return;
+        // Nothing was written in it, so there's no box.
+        const { texts, settings } = parseBox(shortcode);
+        if (texts.length === 0 && [...settings.values()].every((value) => !value)) return remove();
         const height = dom.offsetHeight;
         await drawAndShow();
         resized(dom, height);
@@ -224,7 +232,7 @@ export function boxView({ node, editor, getPos, box, tools }) {
     // Enter on a selected box (see addKeyboardShortcuts in entry.js).
     dom.addEventListener("edit-box", edit);
 
-    drawAndShow();
+    drawAndShow(true);
 
     return {
         dom,

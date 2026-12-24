@@ -37,7 +37,7 @@
             </div>
             {% if active_filter != "spam" %}
             <details class="reply">
-                <summary>{% if active_filter == "pending" %}{{ me.t("Approve and reply") }}{% else %}{{ me.t("Reply") }}{% endif %}</summary>
+                <summary>{% if active_filter == "pending" %}{{ me.t("Approve and reply") }}{% else %}{{ me.t("Reply") }}{% endif %}{% include "icons/down.svg" %}</summary>
                 <form hx-post="/admin/comments/{{ comment.id }}/reply" hx-target="find .form-status" hx-swap="innerHTML">
                     <textarea name="content" class="form-control" rows="3" maxlength="5000" required
                         aria-label="{{ me.tv("Your reply to {name}", comment.author) }}"></textarea>

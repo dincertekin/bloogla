@@ -138,7 +138,7 @@ People update with one click and can't fix things by hand.
 - **Bloogla loads nothing from other servers.** Bloogla itself and the
   bundled themes never add CDNs, web fonts, analytics or trackers to public
   pages. The owner may add outside code (embeds in a post, or analytics and
-  ads in Settings → Code & ads): their choice, off until they turn it on, and
+  ads in Settings → Advanced): their choice, off until they turn it on, and
   explained where it's switched on. Pages whose address is a secret (private
   draft links, subscription links) never get outside code.
 - **Keep pages light:** no query per item in a list, no new JavaScript on

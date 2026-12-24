@@ -8,17 +8,14 @@
     </div>
 </div>
 
-<!-- One card at a time (see "Tabs" in admin/static/js/admin.js). -->
+<!-- One panel at a time (see "Tabs" in admin/static/js/admin.js). A link to
+     something inside one, like #redirects, opens its panel. -->
 <nav class="filter-tabs" role="tablist" data-tabs hidden>
     <a href="#site" role="tab" data-tab="site">{{ me.t("Site") }}</a>
     <a href="#reading" role="tab" data-tab="reading">{{ me.t("Reading") }}</a>
     <a href="#email" role="tab" data-tab="email">{{ me.t("Email") }}</a>
-    <a href="#subscribers" role="tab" data-tab="subscribers">{{ me.t("Subscribers") }}</a>
     <a href="#backup" role="tab" data-tab="backup">{{ me.t("Backup") }}</a>
-    <a href="#import-export" role="tab" data-tab="import-export">{{ me.t("Import & export") }}</a>
-    <a href="#redirects" role="tab" data-tab="redirects">{{ me.t("Redirects") }}</a>
-    <a href="#code" role="tab" data-tab="code">{{ me.t("Code & ads") }}</a>
-    <a href="#updates" role="tab" data-tab="updates">{{ me.t("Updates") }}</a>
+    <a href="#advanced" role="tab" data-tab="advanced">{{ me.t("Advanced") }}</a>
 </nav>
 
 <div data-tab-panel="site">
@@ -118,51 +115,13 @@
                 {% endfor %}
             </select>
             <span class="form-hint">{{ me.t("What visitors see first at your site's address.") }}</span>
-            <span id="home-page-note" data-live class="form-hint">{% if home_page != 0 %}{{ me.t("Your posts are at /blog. Add a link to it in the menu below so visitors can find them.") }}{% endif %}</span>
+            <span id="home-page-note" data-live class="form-hint">{% if home_page != 0 %}{{ me.t("Your posts are at /blog. Add a link to it in Appearance → Menu so visitors can find them.") }}{% endif %}</span>
         </div>
 
         <div class="form-group">
             <label for="posts_per_page">{{ me.t("Posts per page") }}</label>
             <input type="number" id="posts_per_page" name="posts_per_page" min="1" max="100"
-                class="form-control" value="{{ posts_per_page }}" />
-        </div>
-
-        <div class="form-group wide">
-            <label for="nav_menu">{{ me.t("Menu") }}</label>
-            <span class="form-hint">{{ me.t("The links at the top of your site. Pick one of your pages, categories or tags, or paste any web address.") }}</span>
-            <!-- The menu editor (admin/static/js/settings.js) fills this in. Without
-                 JavaScript, the text box is edited directly: one "Name | /address" per line. -->
-            <textarea id="nav_menu" name="nav_menu" rows="4" class="form-control"
-                placeholder="About | /about&#10;Travel | /tag/travel">{{ nav_menu }}</textarea>
-            <div id="menu-editor" class="menu-editor" hidden>
-                <ol id="menu-rows" class="menu-rows"></ol>
-                <p id="menu-empty" class="form-hint" hidden>{{ me.t("No links yet.") }}</p>
-                <button type="button" class="btn btn-secondary btn-sm" id="menu-add">{{ me.t("Add a link") }}</button>
-            </div>
-            <datalist id="menu-links">
-                {% for (name, url) in menu_suggestions %}
-                <option value="{{ url }}" label="{{ name }}"></option>
-                {% endfor %}
-            </datalist>
-            <template id="menu-row-template">
-                <li class="menu-row">
-                    <input type="text" class="form-control" data-menu-label maxlength="60"
-                        placeholder="{{ me.t("Name") }}" aria-label="{{ me.t("Name") }}" />
-                    <input type="text" class="form-control" data-menu-url list="menu-links"
-                        placeholder="{{ me.t("Page or address") }}" aria-label="{{ me.t("Page or address") }}" />
-                    <span class="menu-row-buttons">
-                        <button type="button" class="btn btn-ghost btn-sm" data-menu-move="-1" aria-label="{{ me.t("Move up") }}" title="{{ me.t("Move up") }}">
-                            {% include "icons/up.svg" %}
-                        </button>
-                        <button type="button" class="btn btn-ghost btn-sm" data-menu-move="1" aria-label="{{ me.t("Move down") }}" title="{{ me.t("Move down") }}">
-                            {% include "icons/down.svg" %}
-                        </button>
-                        <button type="button" class="btn btn-ghost btn-sm" data-menu-remove aria-label="{{ me.t("Remove") }}" title="{{ me.t("Remove") }}">
-                            {% include "icons/close.svg" %}
-                        </button>
-                    </span>
-                </li>
-            </template>
+                class="form-control short-field" value="{{ posts_per_page }}" />
         </div>
 
         <div class="form-group">
@@ -224,7 +183,7 @@
         </div>
 
         <details class="advanced-fields" data-server-field>
-            <summary>{{ me.t("Advanced") }}</summary>
+            <summary>{{ me.t("Advanced") }}{% include "icons/down.svg" %}</summary>
             <div class="form-row">
                 <div class="form-group">
                     <label for="smtp_port">{{ me.t("Port") }}</label>
@@ -276,9 +235,8 @@
         </div>
     </section>
 </form>
-</div>
 
-<div data-tab-panel="subscribers">
+<div class="settings-part" id="subscribers">
 <div class="card-columns">
 <form hx-post="/admin/settings/subscribers" hx-target="find .form-status" hx-swap="innerHTML">
 <section class="card">
@@ -287,7 +245,7 @@
         {{ me.t("Readers type their email address under a post and confirm it with a link. When you publish a post with “Email this post to subscribers” ticked, they get its title, its beginning and a link to read it.") }}
     </p>
     {% if !subscribers.email_ready %}
-    <div class="alert alert-info" role="status">{{ me.t("Set up email first (Settings → Email): new posts are sent from it.") }}</div>
+    <div class="alert alert-info" role="status">{{ me.t("Set up email first: new posts are sent from it.") }}</div>
     {% endif %}
     <label class="check-row" style="margin-bottom: 1.25rem">
         <input type="checkbox" name="subscriptions_on" value="1" {% if subscribers.on %}checked{% endif %} />
@@ -341,6 +299,7 @@
     {% endfor %}
 </div>
 <p class="empty-state" data-empty-for="subscriber-list" {% if !subscribers.rows.is_empty() %}hidden{% endif %}>{{ me.t("No subscribers yet.") }}</p>
+</div>
 </div>
 
 <div data-tab-panel="backup">
@@ -433,9 +392,8 @@
 </form>
 {% include "restore.html" %}
 </div>
-</div>
 
-<div data-tab-panel="import-export">
+<div class="settings-part" id="import-export">
 <div class="card-columns">
 {% include "import.html" %}
 <section class="card">
@@ -458,8 +416,45 @@
 </section>
 </div>
 </div>
+</div>
 
-<div data-tab-panel="redirects">
+<div data-tab-panel="advanced">
+<div class="settings-part" id="updates">
+<section class="card">
+    <h2 class="section-title">{{ me.t("Updates") }}</h2>
+    <p class="form-hint" style="margin-bottom: 1.25rem">
+        {{ me.t("New versions of Bloogla bring fixes and improvements. They're published on GitHub.") }}
+    </p>
+    {% include "update_status.html" %}
+    <button type="button" class="btn btn-secondary" hx-post="/admin/updates/check" hx-target="#update-status"
+        hx-swap="outerHTML">{{ me.t("Check for updates") }}</button>
+
+    <form hx-post="/admin/settings/updates" hx-target="find .form-status" hx-swap="innerHTML" style="margin-top: 1.5rem">
+        <label class="check-row" style="margin-bottom: 0.75rem">
+            <input type="checkbox" name="check_daily" value="1" data-check-daily {% if update.check_daily %}checked{% endif %} />
+            <span>
+                {{ me.t("Check for new versions every day") }}
+                <small>{{ me.t("New versions show on the Dashboard. Only GitHub is asked; it sees your server's address and Bloogla's version.") }}</small>
+            </span>
+        </label>
+        {% if update.can_update_itself() %}
+        <label class="check-row" style="margin-bottom: 1.25rem">
+            <input type="checkbox" name="install_auto" value="1" data-install-auto {% if update.install_auto %}checked{% endif %} />
+            <span>
+                {{ me.t("Install new versions automatically") }}
+                <small>{{ me.t("Only versions signed by Bloogla are installed. The site restarts for a few seconds each time.") }}</small>
+            </span>
+        </label>
+        {% endif %}
+        <div class="form-end">
+            <button type="submit" class="btn btn-primary">{{ me.t("Save changes") }}</button>
+            <div class="form-status"></div>
+        </div>
+    </form>
+</section>
+</div>
+
+<div class="settings-part" id="redirects">
 <div class="split">
 <section class="card">
     <h2 class="section-title">{{ me.t("Redirects") }}</h2>
@@ -495,7 +490,7 @@
 </div>
 </div>
 
-<div data-tab-panel="code">
+<div class="settings-part" id="code">
 <form hx-post="/admin/settings/general" hx-target="find .form-status" hx-swap="innerHTML">
     <section class="card form-grid">
         <h2 class="section-title">{{ me.t("Code & ads") }}</h2>
@@ -530,40 +525,6 @@
     </section>
 </form>
 </div>
-
-<div data-tab-panel="updates">
-<section class="card">
-    <h2 class="section-title">{{ me.t("Updates") }}</h2>
-    <p class="form-hint" style="margin-bottom: 1.25rem">
-        {{ me.t("New versions of Bloogla bring fixes and improvements. They're published on GitHub.") }}
-    </p>
-    {% include "update_status.html" %}
-    <button type="button" class="btn btn-secondary" hx-post="/admin/updates/check" hx-target="#update-status"
-        hx-swap="outerHTML">{{ me.t("Check for updates") }}</button>
-
-    <form hx-post="/admin/settings/updates" hx-target="find .form-status" hx-swap="innerHTML" style="margin-top: 1.5rem">
-        <label class="check-row" style="margin-bottom: 0.75rem">
-            <input type="checkbox" name="check_daily" value="1" data-check-daily {% if update.check_daily %}checked{% endif %} />
-            <span>
-                {{ me.t("Check for new versions every day") }}
-                <small>{{ me.t("New versions show on the Dashboard. Only GitHub is asked; it sees your server's address and Bloogla's version.") }}</small>
-            </span>
-        </label>
-        {% if update.can_update_itself() %}
-        <label class="check-row" style="margin-bottom: 1.25rem">
-            <input type="checkbox" name="install_auto" value="1" data-install-auto {% if update.install_auto %}checked{% endif %} />
-            <span>
-                {{ me.t("Install new versions automatically") }}
-                <small>{{ me.t("Only versions signed by Bloogla are installed. The site restarts for a few seconds each time.") }}</small>
-            </span>
-        </label>
-        {% endif %}
-        <div class="form-end">
-            <button type="submit" class="btn btn-primary">{{ me.t("Save changes") }}</button>
-            <div class="form-status"></div>
-        </div>
-    </form>
-</section>
 </div>
 
 {% endblock %}

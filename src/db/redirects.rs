@@ -1,4 +1,4 @@
-//! Redirects the owner adds in Settings → Redirects (old address → new one).
+//! Redirects the owner adds in Settings → Advanced (old address → new one).
 //! Bloogla's own redirects for changed post addresses are in `slug_redirects`
 //! (see `db/posts.rs`).
 

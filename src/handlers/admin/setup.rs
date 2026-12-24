@@ -305,7 +305,7 @@ pub async fn submit(
         .insert(super::dashboard::SESSION_WELCOME, true)
         .await;
 
-    // Moving from another site: straight to Settings → Import & export.
+    // Moving from another site: straight to Settings → Backup.
     if form.start == "import" {
         return Redirect::to("/admin/settings#import-export").into_response();
     }

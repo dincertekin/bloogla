@@ -1,0 +1,25 @@
+<!-- What links_editor.html fills its lists with, once per page. -->
+<datalist id="link-places">
+    {% for (name, url) in link_places %}
+    <option value="{{ url }}" label="{{ name }}"></option>
+    {% endfor %}
+</datalist>
+<template id="link-row">
+    <li class="menu-row">
+        <input type="text" class="form-control" data-menu-label maxlength="60"
+            placeholder="{{ me.t("Name") }}" aria-label="{{ me.t("Name") }}" />
+        <input type="text" class="form-control" data-menu-url list="link-places"
+            placeholder="{{ me.t("Page or address") }}" aria-label="{{ me.t("Page or address") }}" />
+        <span class="menu-row-buttons">
+            <button type="button" class="btn btn-ghost btn-sm" data-menu-move="-1" aria-label="{{ me.t("Move up") }}" title="{{ me.t("Move up") }}">
+                {% include "icons/up.svg" %}
+            </button>
+            <button type="button" class="btn btn-ghost btn-sm" data-menu-move="1" aria-label="{{ me.t("Move down") }}" title="{{ me.t("Move down") }}">
+                {% include "icons/down.svg" %}
+            </button>
+            <button type="button" class="btn btn-ghost btn-sm" data-menu-remove aria-label="{{ me.t("Remove") }}" title="{{ me.t("Remove") }}">
+                {% include "icons/close.svg" %}
+            </button>
+        </span>
+    </li>
+</template>

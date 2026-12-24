@@ -224,7 +224,7 @@ pub async fn theme_static_only(req: Request, next: Next) -> Response {
     response
 }
 
-/// Send visitors on from an old address listed in Settings → Redirects.
+/// Send visitors on from an old address listed in Settings → Advanced.
 /// Only looked up when nothing else is at the address (a "not found"
 /// answer), so pages that exist never wait for it and are never hidden.
 pub async fn redirects(State(state): State<AppState>, req: Request, next: Next) -> Response {

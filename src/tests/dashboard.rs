@@ -26,7 +26,7 @@ async fn the_dashboard_starts_in_the_usual_order_without_a_new_post_button() {
     let page = site.get("/admin").await.body;
     assert_eq!(
         boxes(&page),
-        ["health", "stats", "views", "referrers", "top_posts"]
+        ["views", "health", "top_posts", "referrers", "stats"]
     );
     assert!(page.contains("data-dashboard-customize"));
     assert!(!page.contains(r#"<a href="/admin/posts/new" class="btn btn-primary">"#));
@@ -53,7 +53,7 @@ async fn each_person_keeps_their_own_order_and_hidden_boxes() {
         ["top_posts", "-stats", "views", "health", "referrers"]
     );
 
-    // An author has no Site health box, whatever they send.
+    // An author has no "To do" box, whatever they send.
     let password = "Author-Pass-123!";
     let hash = crate::app::security::hash_password(password).unwrap();
     sqlx::query("INSERT INTO users (email, password_hash, name, role) VALUES ('author@example.com', ?, 'Author', 'author')")
@@ -65,19 +65,19 @@ async fn each_person_keeps_their_own_order_and_hidden_boxes() {
     site.sign_in("author@example.com", password).await;
     assert_eq!(
         boxes(&site.get("/admin").await.body),
-        ["stats", "views", "referrers", "top_posts"]
+        ["views", "top_posts", "referrers", "stats"]
     );
     site.post("/admin/dashboard/layout", &[("layout", "health,referrers")])
         .await;
     assert_eq!(
         boxes(&site.get("/admin").await.body),
-        ["referrers", "stats", "views", "top_posts"]
+        ["referrers", "views", "top_posts", "stats"]
     );
 }
 
 #[tokio::test]
 async fn the_views_total_counts_pages_too() {
-    // "Last 30 days" below it does, so the two would disagree.
+    // "Last 30 days" above it does, so the two would disagree.
     let mut site = TestSite::with_owner().await;
     site.publish("Hello", "published").await;
     sqlx::query("UPDATE posts SET views = 0")
@@ -94,4 +94,31 @@ async fn the_views_total_counts_pages_too() {
         .unwrap();
     let dashboard = site.get("/admin").await.body;
     assert!(dashboard.contains(r#"<p class="stat-number">42</p>"#));
+}
+
+#[tokio::test]
+async fn to_do_lists_what_waits_for_an_answer() {
+    let mut site = TestSite::with_owner().await;
+    site.post("/admin/checklist/hide", &[]).await;
+    crate::db::settings::save(
+        &site.pool,
+        &[
+            ("smtp_host", "mail.example.com".into()),
+            ("check_updates", "true".into()),
+        ],
+    )
+    .await
+    .unwrap();
+    let dashboard = site.get("/admin").await.body;
+    assert!(dashboard.contains("Nothing right now."), "{dashboard}");
+    assert!(dashboard.contains("Your site is in good health"));
+
+    site.publish("Hello", "published").await;
+    sqlx::query("INSERT INTO comments (post_id, author_name, content, status) SELECT id, 'Reader', 'Hi', 'pending' FROM posts")
+        .execute(&site.pool)
+        .await
+        .unwrap();
+    let dashboard = site.get("/admin").await.body;
+    assert!(!dashboard.contains("Nothing right now."));
+    assert!(dashboard.contains(r#"<a href="/admin/comments">1 comment waiting for approval</a>"#));
 }

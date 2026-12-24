@@ -96,7 +96,7 @@ pub struct Settings {
     /// Sender address.
     pub smtp_from: String,
     pub notify_comments: bool,
-    /// Readers may subscribe to new posts by email (Settings → Subscribers).
+    /// Readers may subscribe to new posts by email (Settings → Email).
     /// Off at first; needs email.
     pub subscriptions_on: bool,
 
@@ -116,7 +116,7 @@ pub struct Settings {
     pub storage_last_copied: String,
     pub storage_last_problem: String,
 
-    // Updates (Settings → Updates)
+    // Updates (Settings → Advanced)
     /// Check GitHub for a new version once a day.
     pub update_check_daily: bool,
     /// Install what the daily check finds.

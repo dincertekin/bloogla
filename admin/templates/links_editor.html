@@ -1,0 +1,10 @@
+<!-- A list of links, one row each (admin/static/js/links.js). It fills in the
+     hidden text box, which is what the form sends: one "Name | /address" per
+     line. Needs links_id, links_name and links_value; the page also includes
+     links_rows.html once. -->
+<div data-links>
+    <textarea id="{{ links_id }}" name="{{ links_name }}" rows="4" class="form-control" data-links-text>{{ links_value }}</textarea>
+    <ol class="menu-rows" data-links-rows hidden></ol>
+    <p class="form-hint" data-links-empty hidden>{{ me.t("No links yet.") }}</p>
+    <button type="button" class="btn btn-secondary btn-sm" data-links-add hidden>{{ me.t("Add a link") }}</button>
+</div>

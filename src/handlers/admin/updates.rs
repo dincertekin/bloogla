@@ -1,4 +1,4 @@
-//! Settings → Updates: checking GitHub for a new version and installing it.
+//! Settings → Advanced: checking GitHub for a new version and installing it.
 //! The work itself (asking GitHub, checking signatures, restarting) is in
 //! `services/updates.rs`.
 
@@ -16,7 +16,7 @@ use axum::response::{IntoResponse, Response};
 use axum_extra::extract::Form;
 use serde::Deserialize;
 
-/// What Settings → Updates shows: the version, what the last check found,
+/// What Settings → Advanced shows: the version, what the last check found,
 /// and how this server can be updated.
 pub struct UpdateStatus {
     pub current: &'static str,

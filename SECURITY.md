@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Security fixes go into the latest release. Update from **Settings → Updates**
+Security fixes go into the latest release. Update from **Settings → Advanced**
 (or see [Updating](docs/running.md#updating)) to get them.
 
 ## Reporting a vulnerability
@@ -16,7 +16,7 @@ Helpful to include:
 
 - what an attacker could do, and what they need first (an account? a role?);
 - steps to reproduce, or a small proof of concept;
-- the Bloogla version (Settings → Updates) and how it runs (binary or Docker).
+- the Bloogla version (Settings → Advanced) and how it runs (binary or Docker).
 
 You'll get a reply as soon as possible. Once a fix is released, you're
 credited in the release notes unless you'd rather not be.

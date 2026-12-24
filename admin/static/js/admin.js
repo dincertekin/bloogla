@@ -19,6 +19,7 @@
 //                                      change, so it never shows old values
 //   data-bulk                          form that changes the ticked rows at
 //                                      once (data-bulk-bar, -count, -all, -clear)
+//   data-row-more                      "…" that opens a row's actions (.row-menu)
 //   data-steps                         card whose answer is its next step
 //                                      (Restore, Import): no "saved" check
 //
@@ -722,6 +723,27 @@ document.addEventListener("click", (event) => {
     syncBulk(clear.form);
 });
 
+// ---- "…" on a row: its actions, on touch screens ----
+// With a mouse they show when the row is pointed at (see .row-menu in
+// style.css); without one, this button opens them under the row.
+
+document.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-row-more]");
+    if (!button) return;
+    const menu = button.parentElement.querySelector(".row-menu");
+    const open = button.getAttribute("aria-expanded") !== "true";
+    button.setAttribute("aria-expanded", String(open));
+    if (open) {
+        menu.classList.add("is-open");
+        openUp(menu);
+    } else {
+        closeUp(menu, () => {
+            menu.classList.remove("is-open");
+            settle(menu);
+        });
+    }
+});
+
 // ---- htmx forms that empty themselves after saving ----
 // Replies with an error message (class alert-error) keep what was typed.
 
@@ -834,7 +856,9 @@ if (tabs) {
     const panels = [...document.querySelectorAll("[data-tab-panel]")];
     const openTab = (name) => {
         const known = links.some((link) => link.dataset.tab === name);
-        const current = known ? name : links[0].dataset.tab;
+        // The address may name something inside a panel, like #redirects.
+        const part = known || !name ? null : document.getElementById(name);
+        const current = known ? name : part?.closest("[data-tab-panel]")?.dataset.tabPanel ?? links[0].dataset.tab;
         links.forEach((link) => {
             const active = link.dataset.tab === current;
             link.classList.toggle("active", active);
@@ -843,6 +867,7 @@ if (tabs) {
             link.tabIndex = active ? 0 : -1;
         });
         panels.forEach((panel) => (panel.hidden = panel.dataset.tabPanel !== current));
+        part?.scrollIntoView();
     };
     const choose = (link) => {
         history.replaceState(null, "", "#" + link.dataset.tab);
@@ -885,4 +910,5 @@ if (tabs) {
     tabs.hidden = false;
     document.body.classList.add("has-tabs");
     openTab(location.hash.slice(1));
+    window.addEventListener("hashchange", () => openTab(location.hash.slice(1)));
 }

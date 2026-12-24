@@ -78,7 +78,6 @@ pub struct PostEditorTemplate {
     /// The private link to read it before it's published, while shared.
     pub share_link: Option<String>,
     pub error: Option<String>,
-    pub saved: bool,
     /// Pictures in the post without a description, for a gentle reminder.
     pub pictures_without_description: i64,
     /// "Email this post to subscribers": `Some(ticked)` while it can still
@@ -101,6 +100,13 @@ pub struct PostEditorTemplate {
     pub contact_button: &'static str,
     /// The theme's boxes for the visual editor, as JSON (see `theme_boxes`).
     pub theme_boxes: String,
+}
+
+impl PostEditorTemplate {
+    /// Not published yet, and not waiting for its date either.
+    fn is_draft(&self) -> bool {
+        self.post.status == "draft"
+    }
 }
 
 /// An earlier saved version listed in the editor.
@@ -141,11 +147,6 @@ impl Kind {
 #[derive(Deserialize)]
 pub struct ListQuery {
     status: Option<String>,
-}
-
-#[derive(Deserialize)]
-pub struct EditQuery {
-    saved: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -273,7 +274,7 @@ async fn new_page_for(
         author_name: Some(me.display_name().to_string()),
         ..Post::default()
     };
-    editor(&state, me, post, &Ticked::default(), None, false).await
+    editor(&state, me, post, &Ticked::default(), None).await
 }
 
 /// What the editor's date field starts with. Empty for a draft dated in the
@@ -301,7 +302,6 @@ async fn editor(
     post: Post,
     ticked: &Ticked,
     error: Option<String>,
-    saved: bool,
 ) -> Response {
     let site = settings::load(&state.pool).await;
     let tag_checkboxes = tags::all(&state.pool)
@@ -410,7 +410,6 @@ async fn editor(
             revisions,
             share_link,
             error,
-            saved,
         },
     )
         .into_response()
@@ -478,7 +477,6 @@ pub async fn edit(
     State(state): State<AppState>,
     Extension(me): Extension<CurrentUser>,
     Path(id): Path<i64>,
-    Query(query): Query<EditQuery>,
 ) -> Response {
     let Some(mut post) = posts::find(&state.pool, id).await else {
         return (StatusCode::NOT_FOUND, Html(me.t("Post not found"))).into_response();
@@ -491,7 +489,7 @@ pub async fn edit(
         tags: post.tags.iter().map(|t| t.id).collect(),
         categories: post.categories.iter().map(|c| c.id).collect(),
     };
-    editor(&state, me, post, &ticked, None, query.saved.is_some()).await
+    editor(&state, me, post, &ticked, None).await
 }
 
 pub async fn create_post(
@@ -537,7 +535,7 @@ async fn editor_with_error(
         categories: form.category_ids.iter().copied().collect(),
     };
     let message = me.lang.t_owned(message);
-    editor(state, me, post, &ticked, Some(message), false).await
+    editor(state, me, post, &ticked, Some(message)).await
 }
 
 /// Save "Email this post to subscribers", when the editor showed it.
@@ -575,7 +573,7 @@ async fn create(
         Ok(id) => {
             save_email_choice(&state, id, &form).await;
             save_pin(&state, &me, id, &form).await;
-            Redirect::to(&format!("{}/{id}/edit?saved=1", kind.admin_path())).into_response()
+            Redirect::to(&format!("{}/{id}/edit", kind.admin_path())).into_response()
         }
         Err(SaveError::MissingTitle) => {
             let author = Some(me.id);
@@ -599,7 +597,7 @@ pub async fn update(
             save_pin(&state, &me, id, &form).await;
             let is_page = posts::owner(&state.pool, id).await.is_some_and(|(_, p)| p);
             let kind = if is_page { Kind::Page } else { Kind::Post };
-            Redirect::to(&format!("{}/{id}/edit?saved=1", kind.admin_path())).into_response()
+            Redirect::to(&format!("{}/{id}/edit", kind.admin_path())).into_response()
         }
         Err(SaveError::MissingTitle) => {
             let (author_id, is_page) = posts::owner(&state.pool, id).await.unwrap_or((None, false));

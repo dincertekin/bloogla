@@ -16,41 +16,6 @@
 </div>
 {% endif %}
 
-
-{% if !checklist.is_empty() %}
-<section class="card checklist">
-    <div class="checklist-header">
-        <div>
-            <h2 class="section-title" style="margin-bottom: 0.15rem">{{ me.t("Get your site ready") }}</h2>
-            <p class="form-hint">{{ me.tv2("{done} of {total} done", steps_done, checklist.len()) }}</p>
-        </div>
-        <form method="POST" action="/admin/checklist/hide" hx-post="/admin/checklist/hide"
-            hx-target="closest .checklist" hx-swap="delete swap:260ms">
-            <button type="submit" class="btn btn-ghost btn-sm">{{ me.t("Hide this list") }}</button>
-        </form>
-    </div>
-    <ul class="checklist-steps">
-        {% for step in checklist %}
-        <li class="checklist-step{% if step.done %} done{% endif %}">
-            <svg class="checklist-icon" viewBox="0 0 24 24" aria-hidden="true">
-                <circle cx="12" cy="12" r="10" />
-                {% if step.done %}<path d="M8 12.5L10.5 15L16 9" />{% endif %}
-            </svg>
-            <div>
-                {% if step.done %}
-                <span class="checklist-text">{{ step.text }}</span>
-                <span class="visually-hidden">({{ me.t("done") }})</span>
-                {% else %}
-                <a href="{{ step.url }}" class="checklist-text">{{ step.text }}</a>
-                <span class="form-hint">{{ step.hint }}</span>
-                {% endif %}
-            </div>
-        </li>
-        {% endfor %}
-    </ul>
-</section>
-{% endif %}
-
 <!-- Customize: each person moves and hides the boxes below (dashboard.js).
      Every change is saved at once. -->
 <section class="card dashboard-customize" id="dashboard-customize" hidden
@@ -81,24 +46,65 @@
             {% include "icons/drag.svg" %}
         </button>
         {% if section.id == "health" %}
-        <section class="card">
-            <h2 class="section-title">{{ me.t("Site health") }}</h2>
-            <ul class="checklist-steps health-rows">
-                {% for row in health %}
-                <li class="checklist-step{% if row.ok %} done{% else %} warn{% endif %}">
-                    <svg class="checklist-icon" viewBox="0 0 24 24" aria-hidden="true">
-                        <circle cx="12" cy="12" r="10" />
-                        {% if row.ok %}<path d="M8 12.5L10.5 15L16 9" />{% else %}<path d="M12 8V12" /><path d="M12 16V16.01" />{% endif %}
-                    </svg>
+        <section class="card todo">
+            <h2 class="section-title">{{ me.t("To do") }}</h2>
+            {% if self.nothing_to_do() %}
+            <p class="text-secondary">{{ me.t("Nothing right now.") }}</p>
+            {% endif %}
+            <ul class="todo-list">
+                {% if me.badges.pending_comments > 0 %}
+                <li>
+                    {% include "icons/comments.svg" %}
+                    <a href="/admin/comments">{{ me.count(me.badges.pending_comments, "{n} comment waiting for approval", "{n} comments waiting for approval") }}</a>
+                </li>
+                {% endif %}
+                {% if me.badges.new_messages > 0 %}
+                <li>
+                    {% include "icons/mail.svg" %}
+                    <a href="/admin/messages">{{ me.count(me.badges.new_messages, "{n} new message", "{n} new messages") }}</a>
+                </li>
+                {% endif %}
+                {% for row in problems %}
+                <li>
+                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M12 8V12" /><path d="M12 16V16.01" /></svg>
                     <div>
-                        <span class="checklist-text">{% if !row.ok %}<span class="visually-hidden">{{ me.t("To do:") }} </span>{% endif %}{{ row.text }}</span>
+                        {{ row.text }}
                         {% if let Some((url, label)) = row.link %}
-                        <a href="{{ url }}" class="form-hint"{% if url.starts_with("https://") %} target="_blank" rel="noopener"{% endif %}>{{ label }}</a>
+                        <a href="{{ url }}" class="todo-more"{% if url.starts_with("https://") %} target="_blank" rel="noopener"{% endif %}>{{ label }}</a>
                         {% endif %}
                     </div>
                 </li>
                 {% endfor %}
             </ul>
+            {% if !steps.is_empty() %}
+            <div class="first-steps">
+                <ul class="todo-list">
+                    {% for step in steps %}
+                    <li>
+                        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" /></svg>
+                        <div>
+                            <a href="{{ step.url }}">{{ step.text }}</a>
+                            <span class="form-hint">{{ step.hint }}</span>
+                        </div>
+                    </li>
+                    {% endfor %}
+                </ul>
+                <form method="POST" action="/admin/checklist/hide" hx-post="/admin/checklist/hide"
+                    hx-target="closest .first-steps" hx-swap="delete swap:260ms">
+                    <button type="submit" class="link-button is-quiet">{{ me.t("Hide the first steps") }}</button>
+                </form>
+            </div>
+            {% endif %}
+            {% if !healthy.is_empty() %}
+            <details class="health-details">
+                <summary>{% include "icons/check.svg" %}{% if problems.is_empty() %}{{ me.t("Your site is in good health") }}{% else %}{{ me.t("Everything else is fine") }}{% endif %}{% include "icons/down.svg" %}</summary>
+                <ul>
+                    {% for row in healthy %}
+                    <li>{{ row.text }}{% if let Some((url, label)) = row.link %} <a href="{{ url }}">{{ label }}</a>{% endif %}</li>
+                    {% endfor %}
+                </ul>
+            </details>
+            {% endif %}
         </section>
         {% else if section.id == "stats" %}
         <div class="stats-grid">
@@ -116,16 +122,13 @@
             </div>
         </div>
         {% else if section.id == "views" %}
-        <section class="card">
-            <h2 class="section-title">
-                {% include "icons/trend.svg" %}
-                {{ me.t("Last 30 days") }}
-            </h2>
-
+        <section class="card views-card">
+            <h2 class="section-title">{{ me.t("Last 30 days") }}</h2>
             {% if views_30d == 0 %}
             <p class="text-secondary">{{ me.t("No visits yet. Bots, link previews and your own visits aren't counted.") }}</p>
             {% else %}
-            <svg viewBox="0 0 600 180" preserveAspectRatio="none" style="width: 100%; height: 160px; overflow: visible"
+            <p class="big-number">{{ me.count(views_30d, "{n} view", "{n} views") }}</p>
+            <svg viewBox="0 0 600 180" preserveAspectRatio="none" class="views-chart"
                 role="img" aria-label="{{ me.count(views_30d, "{n} view in the last 30 days", "{n} views in the last 30 days") }}">
                 <line x1="0" y1="170" x2="600" y2="170" stroke="var(--border-light)" stroke-width="1" />
                 <polyline points="{{ views_points }}" fill="none" stroke="var(--accent-black)" stroke-width="2"
@@ -133,17 +136,13 @@
             </svg>
             <div class="row-meta" style="justify-content: space-between; margin-top: 0.5rem">
                 <span>{{ chart_start }}</span>
-                <span style="font-weight: 600">{{ me.count(views_30d, "{n} view", "{n} views") }}</span>
                 <span>{{ me.t("Today") }}</span>
             </div>
             {% endif %}
         </section>
         {% else if section.id == "referrers" %}
         <section class="card">
-            <h2 class="section-title">
-                {% include "icons/globe.svg" %}
-                {{ me.t("Where readers come from") }}
-            </h2>
+            <h2 class="section-title">{{ me.t("Where readers come from") }}</h2>
             {% if referrers.is_empty() %}
             <p class="text-secondary">{{ me.t("Sites that send you readers will show up here.") }}</p>
             {% else %}
@@ -160,10 +159,7 @@
         </section>
         {% else %}
         <section class="card">
-            <h2 class="section-title">
-                {% include "icons/bars.svg" %}
-                {{ me.t("Most read") }}
-            </h2>
+            <h2 class="section-title">{{ me.t("Most read") }}</h2>
 
             {% if top_posts.is_empty() %}
             <p class="text-secondary">{{ me.t("Views will show up here once people start reading.") }}</p>

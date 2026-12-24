@@ -62,7 +62,7 @@ const Shortcode = Node.create({
             // Enter opens the selected box's fields.
             Enter: ({ editor }) => {
                 const { node, from } = editor.state.selection;
-                const dom = node?.type === this.type && editor.view.nodeDOM(from);
+                const dom = node?.type === this.type ? editor.view.nodeDOM(from) : null;
                 if (!dom?.classList.contains("theme-box")) return false;
                 dom.dispatchEvent(new CustomEvent("edit-box"));
                 return true;

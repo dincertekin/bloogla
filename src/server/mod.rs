@@ -86,7 +86,7 @@ pub async fn run(config: Config, pool: SqlitePool) -> Result<(), Box<dyn std::er
         newer_release: Default::default(),
         page_cache: Default::default(),
     };
-    // Does nothing unless "Check for new versions every day" is on (Settings → Updates).
+    // Does nothing unless "Check for new versions every day" is on (Settings → Advanced).
     crate::services::updates::spawn_daily_check(state.clone());
 
     // Sign-in sessions are stored in the database. Cookies are HTTP-only and

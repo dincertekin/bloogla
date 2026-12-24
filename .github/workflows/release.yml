@@ -5,7 +5,7 @@ name: Release
 # - build Bloogla for Linux servers (x86_64 and ARM) and Windows, sign each program with the release signing
 #   key (repository secret BLOOGLA_SIGNING_KEY, see CONTRIBUTING.md,
 #   "Releasing"), and attach them to a new GitHub release with the list of
-#   changes. Sites find it in Settings → Updates and can install it; they only
+#   changes. Sites find it in Settings → Advanced and can install it; they only
 #   accept programs with a valid signature (src/services/updates.rs);
 # - publish the Docker image ghcr.io/<owner>/bloogla:<version> and :latest
 #   for Intel/AMD and ARM, so people can run Bloogla without building it.
@@ -23,7 +23,7 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   # A draft release first: the programs are added to it, and it's only
-  # published (visible to people and to Settings → Updates) once all are
+  # published (visible to people and to Settings → Advanced) once all are
   # there and signed.
   draft:
     needs: tests

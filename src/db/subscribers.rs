@@ -1,6 +1,6 @@
 //! Readers who get new posts by email: added by the form under posts,
 //! confirmed with the link in the first email, removed by the unsubscribe
-//! link or in Settings → Subscribers.
+//! link or in Settings → Email.
 
 use crate::db::or_log;
 
@@ -76,7 +76,7 @@ pub async fn unsubscribe(pool: &SqlitePool, token: &str) -> Result<bool, sqlx::E
     Ok(result.rows_affected() > 0)
 }
 
-/// Remove a subscriber from Settings → Subscribers.
+/// Remove a subscriber from Settings → Email.
 pub async fn delete(pool: &SqlitePool, id: i64) -> Result<bool, sqlx::Error> {
     let result = sqlx::query("DELETE FROM subscribers WHERE id = ?")
         .bind(id)

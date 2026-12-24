@@ -1,4 +1,4 @@
-//! Settings → Redirects: send visitors from an old address to a new one,
+//! Settings → Advanced: send visitors from an old address to a new one,
 //! for links that still point to a site's old addresses after a move.
 //! (When a post's own address changes, Bloogla adds the redirect by itself.)
 //!

@@ -6,12 +6,14 @@
 //! [[options]]
 //! name = "accent_color"
 //! label = "Accent color"
-//! type = "color"          # text, textarea, color, checkbox, select or image
+//! type = "color"          # text, textarea, links, color, checkbox, select or image
 //! default = "#2563eb"
 //! hint = "Links and buttons."
 //! ```
 //!
 //! Values are stored in the `settings` table as `theme.<theme>.<name>`.
+
+use crate::db::settings::parse_menu;
 
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
@@ -41,6 +43,8 @@ pub enum OptionKind {
     Text,
     /// Several lines of text.
     Textarea,
+    /// A list of links, one `Name | /address` per line.
+    Links,
     /// A color like `#2563eb`.
     Color,
     /// On or off.
@@ -73,6 +77,15 @@ impl ThemeOption {
             OptionKind::Text if value.chars().count() > 500 => Err("This text is too long."),
             OptionKind::Textarea if value.chars().count() > 5000 => Err("This text is too long."),
             OptionKind::Text | OptionKind::Textarea => Ok(value.to_string()),
+            OptionKind::Links if value.chars().count() > 5000 => Err("This text is too long."),
+            OptionKind::Links => {
+                let lines = value.lines().filter(|line| !line.trim().is_empty()).count();
+                if parse_menu(value).len() == lines {
+                    Ok(value.to_string())
+                } else {
+                    Err("Each link needs a name and an address that starts with / or https://.")
+                }
+            }
             OptionKind::Color => {
                 let is_color = value.len() == 7
                     && value.starts_with('#')
@@ -102,6 +115,10 @@ impl ThemeOption {
 
     pub fn is_textarea(&self) -> bool {
         self.kind == OptionKind::Textarea
+    }
+
+    pub fn is_links(&self) -> bool {
+        self.kind == OptionKind::Links
     }
 
     pub fn is_color(&self) -> bool {
@@ -154,7 +171,16 @@ pub fn check(options: &[ThemeOption]) -> Result<(), String> {
 pub fn current(theme: &str, option: &ThemeOption, saved: &HashMap<String, String>) -> String {
     saved
         .get(&storage_key(theme, &option.name))
-        .and_then(|value| option.clean(value).ok())
+        .and_then(|value| {
+            if option.kind == OptionKind::Links {
+                // It may have been a plain text box in an earlier version of
+                // the theme: keep the lines that are links.
+                let is_link = |line: &&str| !parse_menu(line).is_empty();
+                let links: Vec<&str> = value.lines().filter(is_link).collect();
+                return option.clean(&links.join("\n")).ok();
+            }
+            option.clean(value).ok()
+        })
         // `check` made sure the default is valid when the theme was loaded.
         .unwrap_or_else(|| option.clean(&option.default_value()).unwrap_or_default())
 }
@@ -215,10 +241,14 @@ mod tests {
             name = "logo"
             label = "Logo"
             type = "image"
+            [[options]]
+            name = "footer"
+            label = "Footer"
+            type = "links"
             "##,
         );
         assert!(check(&list).is_ok());
-        let [accent, _, layout, logo] = &list[..] else {
+        let [accent, _, layout, logo, links] = &list[..] else {
             panic!()
         };
         assert_eq!(accent.clean(" #ABCDEF ").unwrap(), "#abcdef");
@@ -227,16 +257,27 @@ mod tests {
         assert!(logo.clean("/uploads/a.png").is_ok());
         assert!(logo.clean("javascript:alert(1)").is_err());
         assert!(logo.clean("/a.png\" onerror=\"x").is_err());
+        assert!(links
+            .clean("About | /about\n\nGH | https://github.com")
+            .is_ok());
+        assert!(links.clean("Bad | javascript:alert(1)").is_err());
+        assert!(links.clean("No address").is_err());
 
         // A bad saved value falls back to the default.
         let saved = HashMap::from([
             ("theme.t.accent".to_string(), "not a color".to_string()),
             ("theme.t.credit".to_string(), "false".to_string()),
+            (
+                "theme.t.footer".to_string(),
+                "Our links:\nAbout | /about\n".to_string(),
+            ),
         ]);
         let values = for_templates("t", &list, &saved);
         assert_eq!(values["accent"], "#2563eb");
         assert_eq!(values["credit"], false);
         assert_eq!(values["layout"], "wide");
+        // A list of links keeps the lines that are links.
+        assert_eq!(values["footer"], "About | /about");
     }
 
     #[test]

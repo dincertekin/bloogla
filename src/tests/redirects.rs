@@ -1,4 +1,4 @@
-//! Settings → Redirects: old addresses that send visitors to new ones.
+//! Settings → Advanced: old addresses that send visitors to new ones.
 
 use super::{TestSite, ADMIN_EMAIL, ADMIN_PASSWORD};
 use axum::body::Body;

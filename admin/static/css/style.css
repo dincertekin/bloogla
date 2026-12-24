@@ -866,74 +866,89 @@ input::-ms-clear {
     font-weight: 600;
 }
 
-/* Dashboard: "Get your site ready" */
-.checklist-header {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 1rem;
-    margin-bottom: 1rem;
+/* Dashboard: how many readers, in one big number above the chart. */
+.big-number {
+    font-size: 2.5rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.1;
+    margin-bottom: 1.25rem;
 }
 
-.checklist-steps {
+.views-chart {
+    display: block;
+    width: 100%;
+    height: 200px;
+}
+
+/* Dashboard: "To do" */
+.todo-list {
     list-style: none;
     padding: 0;
     margin: 0;
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
-    gap: 0.75rem 1.5rem;
+    gap: 0.85rem;
 }
 
-.checklist-step {
+.todo-list li {
     display: flex;
     align-items: flex-start;
     gap: 0.75rem;
 }
 
-.checklist-step > div {
-    display: flex;
-    flex-direction: column;
-}
-
-.checklist-icon {
-    flex: 0 0 20px;
+.todo-list .icon {
+    flex: none;
     width: 20px;
     height: 20px;
     margin-top: 0.1rem;
-    fill: none;
-    stroke: var(--border-light);
-    stroke-width: 1.5;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-}
-
-.checklist-step.done .checklist-icon {
-    fill: var(--accent-black);
-    stroke: var(--accent-black);
-}
-
-.checklist-step.done .checklist-icon path {
-    stroke: var(--on-accent);
-}
-
-.checklist-text {
-    font-weight: 600;
-    color: var(--text-primary);
-}
-
-.checklist-step.done .checklist-text {
     color: var(--text-secondary);
-    font-weight: 500;
 }
 
-/* Dashboard: "Site health" reuses the checklist rows; a "!" marks what to fix */
-.health-rows .checklist-step.done .checklist-text {
+.todo-list a {
     color: var(--text-primary);
-    font-weight: 500;
+    font-weight: 600;
+    text-decoration: none;
 }
 
-.health-rows .checklist-step.warn .checklist-icon {
-    stroke: var(--text-primary);
+.todo-list a:hover {
+    text-decoration: underline;
+}
+
+.todo-list .form-hint {
+    display: block;
+}
+
+.todo-list a.todo-more {
+    display: block;
+    width: fit-content;
+    font-size: 0.85rem;
+    text-decoration: underline;
+}
+
+.first-steps {
+    margin-top: 0.85rem;
+}
+
+.first-steps form,
+.health-details {
+    margin-top: 1.25rem;
+}
+
+.health-details {
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+}
+
+.health-details ul {
+    list-style: none;
+    margin: 0.75rem 0 0;
+    padding: 0 0 0 1.6rem;
+    display: grid;
+    gap: 0.5rem;
+}
+
+.health-details a {
+    color: inherit;
 }
 
 /* Dashboard: boxes each person can move and hide (Customize, dashboard.js) */
@@ -952,6 +967,15 @@ input::-ms-clear {
     display: grid;
     flex: 1 1 26rem;
     min-width: 0;
+}
+
+/* The readers come first and get the most room. */
+.dashboard-section[data-section="views"] {
+    flex: 2 1 36rem;
+}
+
+.dashboard-section[data-section="health"] {
+    flex-basis: 20rem;
 }
 
 .dashboard-section[data-section="stats"] {
@@ -1038,14 +1062,13 @@ input::-ms-clear {
 }
 
 .advanced-fields summary {
-    cursor: pointer;
     font-size: 0.85rem;
     font-weight: 600;
     color: var(--text-secondary);
     margin-bottom: 0.75rem;
 }
 
-/* Menu editor (Settings → Reading) */
+/* Lists of links: the menu, and a theme's own (links.js) */
 .menu-rows {
     list-style: none;
     padding: 0;
@@ -1086,7 +1109,22 @@ input::-ms-clear {
     }
 }
 
-/* Sign-in, forgot and reset password cards */
+/* Sign-in, forgot and reset password cards, in the middle of the window */
+.auth-page {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: flex-start;
+    max-width: 420px;
+    min-height: 100vh;
+    min-height: 100svh;
+    padding: 1.5rem 1rem;
+}
+
+.auth-page .card {
+    width: 100%;
+}
+
 .auth-title {
     margin-bottom: 1.5rem;
     text-align: center;
@@ -1193,6 +1231,16 @@ input::-ms-clear {
     margin: 0.2rem 0 0.5rem;
 }
 
+/* The theme in use: a state, so it doesn't look like a button. */
+.theme-active {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    margin-right: auto;
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
 .theme-error {
     margin-top: 0.75rem;
     padding: 0.6rem 0.75rem;
@@ -1217,27 +1265,6 @@ input::-ms-clear {
     align-items: center;
     gap: 0.5rem;
     margin-top: 1rem;
-}
-
-/* Activate (or Active) takes the whole first row. */
-.theme-actions > form,
-.theme-actions > .btn:not(.btn-ghost-danger) {
-    flex: 1 0 100%;
-}
-
-.theme-actions > form .btn {
-    width: 100%;
-}
-
-/* Preview and Customize, with Delete at the end of the row. */
-.theme-links {
-    display: flex;
-    gap: 0.25rem;
-    flex: 1;
-}
-
-.theme-links form {
-    margin: 0;
 }
 
 /* Customize page: a color swatch with its code, and an image chooser. */
@@ -1334,6 +1361,7 @@ input::-ms-clear {
 }
 
 .list-row {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 1rem;
@@ -1363,8 +1391,6 @@ input::-ms-clear {
 }
 
 .row-details summary {
-    width: fit-content;
-    cursor: pointer;
     color: var(--text-secondary);
 }
 
@@ -1390,8 +1416,26 @@ input::-ms-clear {
     vertical-align: middle;
 }
 
-a.row-title:hover {
-    text-decoration: underline;
+/* A post opens from anywhere in its row; the tick and buttons stay above. */
+#post-list a.row-title::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+}
+
+#post-list :is(.row-pick, .row-more, .row-menu, .row-actions) {
+    position: relative;
+    z-index: 1;
+}
+
+#post-list a.row-title:focus-visible {
+    outline: none;
+}
+
+#post-list a.row-title:focus-visible::after {
+    outline: 2px solid var(--accent-black);
+    outline-offset: -2px;
+    border-radius: 12px;
 }
 
 .row-meta {
@@ -1411,6 +1455,52 @@ a.row-title:hover {
     align-items: center;
     gap: 0.25rem;
     flex-shrink: 0;
+}
+
+/* What can be done with a row. With a mouse it shows when the row is pointed
+   at or reached with the keyboard; on touch screens "…" opens it under the
+   row (admin.js). */
+.row-menu {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    flex-shrink: 0;
+}
+
+.row-more {
+    padding: 0.35rem;
+}
+
+@media (hover: hover) {
+    .row-more {
+        display: none;
+    }
+
+    .row-menu {
+        opacity: 0;
+        transition: opacity 0.12s ease;
+    }
+
+    .list-row:hover .row-menu,
+    .row-menu:focus-within {
+        opacity: 1;
+    }
+}
+
+@media (hover: none) {
+    .list-row:has(.row-menu) {
+        flex-wrap: wrap;
+    }
+
+    .row-menu {
+        display: none;
+        width: 100%;
+        justify-content: flex-end;
+    }
+
+    .row-menu.is-open {
+        display: flex;
+    }
 }
 
 /* A small drop-down that sits among small buttons (e.g. a person's role). */
@@ -1498,8 +1588,9 @@ label.tag-chip input {
 }
 
 label.tag-chip:has(input:checked) {
-    background: var(--tag-bg);
-    color: var(--tag-text);
+    border-color: var(--accent-black);
+    background: transparent;
+    color: var(--text-primary);
 }
 
 .badge {
@@ -1511,32 +1602,16 @@ label.tag-chip:has(input:checked) {
     line-height: 1.6;
     border-radius: 999px;
     border: 1px solid transparent;
+    background: var(--chip-bg);
+    color: var(--text-secondary);
     white-space: nowrap;
     vertical-align: middle;
 }
 
-.badge-published {
-    background-color: var(--green-bg);
-    color: var(--green-text);
-    border-color: var(--green-border);
-}
-
+/* Not on the site: only an outline. */
 .badge-draft {
-    background-color: var(--amber-bg);
-    color: var(--amber-text);
-    border-color: var(--amber-border);
-}
-
-.badge-scheduled {
-    background-color: var(--blue-bg);
-    color: var(--blue-text);
-    border-color: var(--blue-border);
-}
-
-/* Pages: the one shown at the site's address (Settings → Reading). */
-.badge-home {
-    background-color: var(--tag-bg);
-    color: var(--tag-text);
+    border-color: var(--rule-off);
+    background: none;
 }
 
 .filter-tabs {
@@ -1577,9 +1652,26 @@ label.tag-chip:has(input:checked) {
     font-weight: 600;
 }
 
+/* A tab with more than one subject (Settings). */
+.settings-part {
+    scroll-margin-top: 1.25rem;
+}
+
+* + .settings-part {
+    margin-top: 1.25rem;
+}
+
+.settings-part > :last-child {
+    margin-bottom: 0;
+}
+
+[data-links] > .form-hint {
+    margin-bottom: 0.5rem;
+}
+
 /* With tabs, the tab names the card, so its own title isn't repeated. Cards
-   side by side keep theirs, to tell them apart. */
-.has-tabs [data-tab-panel] .card:not(.card-columns .card) > .section-title:first-child {
+   side by side, and the parts of a longer tab, keep theirs. */
+.has-tabs [data-tab-panel] .card:not(.card-columns .card, .settings-part .card) > .section-title:first-child {
     display: none;
 }
 
@@ -1619,6 +1711,33 @@ label.tag-chip:has(input:checked) {
     flex: 1 1 200px;
 }
 
+/* A number needs no wide field. */
+.short-field {
+    max-width: 7rem;
+}
+
+/* Something to unfold: our own arrow, which turns when it's open. */
+summary {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    width: fit-content;
+    cursor: pointer;
+    list-style: none;
+}
+
+summary::-webkit-details-marker {
+    display: none;
+}
+
+summary .icon:last-child {
+    transition: transform 0.15s ease;
+}
+
+details[open] > summary .icon:last-child {
+    transform: rotate(180deg);
+}
+
 .form-hint {
     font-size: 0.8rem;
     color: var(--text-secondary);
@@ -1635,8 +1754,6 @@ label.tag-chip:has(input:checked) {
 }
 
 .reply summary {
-    width: fit-content;
-    cursor: pointer;
     font-weight: 600;
 }
 
@@ -1684,6 +1801,63 @@ code {
 
 .editor-main {
     min-width: 0;
+}
+
+/* Back, what the post is now, and its buttons: always in reach. */
+.editor-bar {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    margin-bottom: 1rem;
+    padding: 0.75rem 0;
+    background: var(--bg-main);
+}
+
+.editor-bar .back-link {
+    margin: 0 auto 0 0;
+}
+
+.editor-state,
+.editor-note {
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+}
+
+.editor-state a {
+    color: inherit;
+}
+
+/* "Saved." takes the place of the state for a moment. */
+.editor-state:has(+ .editor-note:not(:empty)) {
+    display: none;
+}
+
+#save-status:has(.alert) {
+    margin-bottom: 0.75rem;
+}
+
+.editor-buttons {
+    display: flex;
+    gap: 0.5rem;
+}
+
+.publish-later {
+    display: block;
+    margin-bottom: 1.25rem;
+}
+
+/* Said quietly: not something everyone needs. */
+.link-button.is-quiet {
+    font-size: 0.85rem;
+    font-weight: 400;
+    color: var(--text-secondary);
+}
+
+.link-button.is-quiet:hover {
+    color: var(--text-primary);
 }
 
 .editor-title {
@@ -1751,7 +1925,6 @@ code {
     margin-left: 0.5rem;
 }
 
-
 .slug-field input {
     flex: 1;
     min-width: 10ch;
@@ -1802,17 +1975,24 @@ code {
     box-shadow: var(--shadow-card);
 }
 
-/* Formatting buttons joined to the top of the writing area. */
+/* The writing area, with the formatting buttons and "+" placed on it by
+   editor.js. */
+.writing {
+    position: relative;
+}
+
 .format-bar {
+    position: absolute;
+    z-index: 5;
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     gap: 2px;
+    width: max-content;
     padding: 4px;
     border: 1px solid var(--border-light);
-    border-bottom: 0;
-    border-radius: 8px 8px 0 0;
+    border-radius: 10px;
     background: var(--bg-card);
+    box-shadow: var(--shadow-modal);
 }
 
 .format-bar[hidden] {
@@ -1843,17 +2023,102 @@ code {
     background: var(--border-light);
 }
 
+.insert {
+    position: absolute;
+    z-index: 5;
+}
+
+.insert.at-end {
+    right: 0.5rem;
+}
+
+.insert-open {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border: 1px solid var(--border-light);
+    border-radius: 999px;
+    background: var(--bg-card);
+    color: var(--text-secondary);
+    cursor: pointer;
+}
+
+.insert-open:hover,
+.insert-open[aria-expanded="true"] {
+    border-color: var(--text-secondary);
+    color: var(--text-primary);
+}
+
+.insert-open .icon {
+    transition: transform 0.15s ease;
+}
+
+.insert-open[aria-expanded="true"] .icon {
+    transform: rotate(45deg);
+}
+
+.insert-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: min(25rem, calc(100vw - 3rem));
+    padding: 6px;
+    border: 1px solid var(--border-light);
+    border-radius: 12px;
+    background: var(--bg-card);
+    box-shadow: var(--shadow-modal);
+    /* So opening it near the end of the window shows all of it. */
+    scroll-margin-block: 5rem 1rem;
+}
+
+.insert.at-end .insert-menu {
+    left: auto;
+    right: 0;
+}
+
+.insert-menu[hidden] {
+    display: none;
+}
+
+.insert-menu button {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.5rem 0.6rem;
+    border: 0;
+    border-radius: 7px;
+    background: none;
+    font: inherit;
+    font-size: 0.85rem;
+    text-align: left;
+    color: var(--text-primary);
+    cursor: pointer;
+}
+
+.insert-menu .icon {
+    flex: none;
+    color: var(--text-secondary);
+}
+
+.insert-menu button:hover,
+.insert-menu button:focus-visible {
+    background: var(--chip-bg);
+    outline: none;
+}
+
 /* The editor: looks like the finished post while you write. */
 .visual-editor {
     min-height: 60vh;
     border: 1px solid var(--border-light);
-    border-radius: 0 0 8px 8px;
+    border-radius: 8px;
     background: var(--bg-card);
     cursor: text;
 }
 
-.visual-editor:focus-within,
-.format-bar:has(~ .visual-editor:focus-within) {
+.visual-editor:focus-within {
     border-color: var(--accent-black);
 }
 
@@ -1861,7 +2126,8 @@ code {
    its middle, as on the site. */
 .visual-editor .ProseMirror {
     min-height: 60vh;
-    padding: 1.5rem max(1.5rem, (100% - 46rem) / 2);
+    /* Room on the left for "+" beside an empty line. */
+    padding: 1.5rem max(3.25rem, (100% - 46rem) / 2);
     outline: none;
 }
 
@@ -2622,9 +2888,26 @@ video.media-thumb {
         flex-wrap: wrap;
     }
 
+    .row-title {
+        white-space: normal;
+    }
+
     .row-actions {
         width: 100%;
         justify-content: flex-end;
+    }
+
+    /* All the formatting buttons fit on a phone. */
+    .format-bar {
+        gap: 0;
+    }
+
+    .format-bar button {
+        width: 30px;
+    }
+
+    .format-sep {
+        margin: 0 2px;
     }
 }
 
@@ -3031,7 +3314,7 @@ video.media-thumb {
     overflow-wrap: anywhere;
 }
 
-/* Settings → Import & export → Export: the two kinds of file side by side. */
+/* Settings → Backup → Export: the two kinds of file side by side. */
 .export-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));

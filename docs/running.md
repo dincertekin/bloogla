@@ -109,7 +109,7 @@ systemctl enable --now bloogla
 journalctl -u bloogla
 ```
 
-Updates in **Settings → Updates** work as usual. For the
+Updates in **Settings → Advanced** work as usual. For the
 [commands](#commands), go to the folder and use Bloogla's account:
 `cd /opt/bloogla && sudo -u bloogla ./bloogla reset-password`.
 
@@ -149,7 +149,7 @@ bloogla disable-2fa EMAIL        # turn off two-factor login for someone who los
 
 Download a backup first (**Settings → Backup**). Then:
 
-- **Linux:** **Settings → Updates → Install**. Bloogla downloads the new
+- **Linux:** **Settings → Advanced → Install**. Bloogla downloads the new
   version, checks its signature and restarts in a few seconds.
 - **Docker:** `docker pull ghcr.io/dincertekin/bloogla`, then
   `docker rm -f bloogla` and run the same `docker run` command again. Your
@@ -179,7 +179,7 @@ a backup first if you can.
 ### Checking for new versions
 
 Bloogla only asks GitHub for new versions if you tick **Check for new
-versions every day** in Settings → Updates. It can also install them by
+versions every day** in Settings → Advanced. It can also install them by
 itself (**Install new versions automatically**). Both are off at first.
 
 ## Backups
@@ -198,8 +198,8 @@ itself (**Install new versions automatically**). Both are off at first.
   checks it by saving a small file, `bloogla-check.txt`, then sends a backup
   of the whole site every day as `bloogla-monday.zip`, `bloogla-tuesday.zip`
   and so on: the last 7 days. To restore one, download it from your
-  storage's website and choose it under **Restore**. The Dashboard's
-  **Site health** says when the last copy arrived, or why it didn't.
+  storage's website and choose it under **Restore**. **To do** on
+  the Dashboard says when the last copy arrived, or why it didn't.
 - **Keep `data/secret.key` with your backups.** Without it, you type your
   mail password again and everyone sets up two-factor login again.
 
@@ -209,21 +209,20 @@ start it again.
 
 ## Email subscriptions
 
-Readers can get new posts by email. Set up email first (**Settings →
-Email**), then tick **Let readers subscribe to new posts by email** in
-**Settings → Subscribers**. A "Get new posts by email" form appears under
+Readers can get new posts by email. In **Settings → Email**, set up email
+first, then tick **Let readers subscribe to new posts by email**. A "Get new posts by email" form appears under
 your posts; readers confirm their address with a link.
 
-When you publish a post with **Email this post to subscribers** ticked (in
-the editor, under Status), subscribers get its title, its beginning and a
+When you publish a post with **Email this post to subscribers** ticked
+(beside the text in the editor), subscribers get its title, its beginning and a
 link to read it, within a minute of it appearing on your site. Each post is
 sent once. Every email has an unsubscribe link, and you can remove people
-in **Settings → Subscribers**.
+in **Settings → Email**.
 
 Some email providers send only a few hundred emails a day; ask yours if you
 expect many subscribers.
 
-**Moving a list:** in **Settings → Subscribers**, add people from a `.csv`
+**Moving a list:** in **Settings → Email**, add people from a `.csv`
 file (from Mailchimp, Substack, Ghost or a spreadsheet) or a text file with
 one address on each line. They aren't asked to confirm again, so add only
 people who agreed to get your emails, and leave out anyone who unsubscribed.
@@ -261,7 +260,7 @@ and a few words, click your name at the bottom of the admin's menu
 
 ## Moving from WordPress, and exporting
 
-Both are in **Settings → Import & export**.
+Both are in **Settings → Backup**.
 
 **Import from WordPress:**
 

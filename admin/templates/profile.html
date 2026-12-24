@@ -111,7 +111,7 @@
 <section class="card">
     <h2 class="section-title">{{ me.t("Two-factor login") }}</h2>
     {% if two_factor %}
-    <p style="margin-bottom: 0.5rem"><span class="badge badge-published">{{ me.t("On") }}</span></p>
+    <p style="margin-bottom: 0.5rem"><span class="badge">{{ me.t("On") }}</span></p>
     <p class="form-hint" style="margin-bottom: 1rem">
         {{ me.count(recovery_codes_left, "{n} recovery code left.", "{n} recovery codes left.") }}
     </p>

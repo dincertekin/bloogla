@@ -104,7 +104,7 @@ Yes. Bloogla is open source under the MIT license, with no paid version.
 
 **Can I move my WordPress site?**
 Yes. In WordPress, use **Tools → Export**, then import the file in
-Bloogla's **Settings → Import & export**. Posts, pages, categories, tags,
+Bloogla's **Settings → Backup**. Posts, pages, categories, tags,
 comments and images come along, and old addresses keep working.
 [More](docs/running.md#moving-from-wordpress-and-exporting).
 

@@ -77,9 +77,9 @@ async fn visitors_send_a_message_and_the_owner_reads_it() {
     assert!(messages.contains("Ayşe"));
     assert!(messages.contains("<p>Do you make cakes for 20 people?</p><p>On Saturday.</p>"));
     assert!(messages.contains("mailto:ayse%40example.com?subject="));
-    assert!(messages.contains(r#"class="badge badge-home">New<"#));
+    assert!(messages.contains(r#"class="badge">New<"#));
     let again = site.get("/admin/messages").await.body;
-    assert!(!again.contains(r#"class="badge badge-home">New<"#));
+    assert!(!again.contains(r#"class="badge">New<"#));
     assert!(again.contains("0 new messages"));
 
     let message_id: i64 = sqlx::query_scalar("SELECT id FROM messages")

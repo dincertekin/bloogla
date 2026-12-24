@@ -32,14 +32,15 @@ const title = (page) => page.locator(".editor-title");
 const text = (page) => page.locator("#visual-editor [contenteditable]");
 const note = (page) => page.locator("[data-save-note]");
 
-// Write a new post and save it; the page stays in the editor.
+const button = (page, name) => page.getByRole("button", { name, exact: true });
+
+// Write a new post and save or publish it; the page stays in the editor.
 async function write(page, name, words, status) {
     await page.goto(`${address}/admin/posts/new`);
     await title(page).fill(name);
     await text(page).click();
     await page.keyboard.type(words);
-    await page.selectOption("#status", status);
-    await page.keyboard.press("ControlOrMeta+s");
+    await button(page, status === "published" ? "Publish" : "Save draft").click();
     await expect(note(page)).toHaveText("Saved.");
     await expect(page).toHaveURL(/\/admin\/posts\/\d+\/edit$/);
 }
@@ -204,4 +205,81 @@ test("a box from the theme looks like a box, and is edited in fields", async ({ 
     await expect(box).toHaveCount(0);
     await page.keyboard.press("ControlOrMeta+z");
     await expect(box).toHaveText("Say ”hello” (now)");
+});
+
+test("saving keeps a draft a draft, and one button publishes it", async ({ page }) => {
+    await write(page, "Pear cake", "Peel.", "draft");
+    await text(page).click();
+    await page.keyboard.press("ControlOrMeta+s");
+    await expect(button(page, "Publish")).toBeVisible();
+    // A date to come makes it wait.
+    await button(page, "Publish later").click();
+    await page.getByLabel("Publish date").fill("2099-01-01T09:00");
+    await button(page, "Schedule").click();
+    await expect(page.locator("#editor-state")).toHaveText("Scheduled");
+    await expect(button(page, "Save")).toBeVisible();
+
+    await button(page, "Make draft").click();
+    await expect(page.locator("#editor-state")).toHaveText("Draft");
+    await page.getByLabel("Publish date").fill("");
+    await button(page, "Publish").click();
+    await expect(page.locator("#editor-state")).toHaveText("View it on your site");
+    // Enter in a field saves, and doesn't change what the post is.
+    await page.getByLabel("Publish date").press("Enter");
+    await expect(note(page)).toHaveText("Saved.");
+    await expect(page.locator("#editor-state")).toHaveText("View it on your site");
+});
+
+test("formatting shows over selected words", async ({ page }) => {
+    await write(page, "Bold words", "Salt", "draft");
+    const bar = page.getByRole("toolbar", { name: "Formatting" });
+    await expect(bar).toBeHidden();
+    await text(page).getByText("Salt").dblclick({ position: { x: 12, y: 12 } });
+    await expect(bar).toBeVisible();
+    await bar.getByRole("button", { name: "Bold" }).click();
+    await expect(page.locator("#content")).toHaveValue("**Salt**");
+    await expect(bar).toBeVisible();
+    await page.keyboard.press("ArrowRight");
+    await expect(bar).toBeHidden();
+});
+
+test("+ on an empty line adds a list or a box, also with the keyboard", async ({ page }) => {
+    await write(page, "Adding", "Words.", "draft");
+    const plus = button(page, "Add to the text");
+    await text(page).click();
+    await page.keyboard.press("ControlOrMeta+End");
+    await expect(plus).toBeHidden();
+    await page.keyboard.press("Enter");
+    await plus.click();
+    await page.getByRole("menuitem", { name: "Bulleted list" }).click();
+    await page.keyboard.type("Flour");
+    await expect(page.locator("#content")).toHaveValue(/Words\.\n\n- Flour/);
+    // Enter twice leaves the list.
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter");
+    await plus.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("menuitem").first()).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toBeHidden();
+    await expect(text(page)).toBeFocused();
+
+    await plus.click();
+    await page.getByRole("menuitem", { name: "Note" }).click();
+    const box = page.locator(".theme-box");
+    await box.getByLabel("Text of “Note”").fill("Mind the gap.");
+    await box.getByRole("button", { name: "Done" }).click();
+    await expect(box).toHaveText("Mind the gap.");
+
+    // A contact form is changed the same way: Enter while it's selected.
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await plus.click();
+    await page.getByRole("menuitem", { name: "Contact form" }).click();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#content")).toHaveValue(/\[contact-form\]/);
+    await page.keyboard.press("Enter");
+    await page.locator("#contact-heading").fill("Say hi");
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#content")).toHaveValue(/\[contact-form title="Say hi"\]/);
 });

@@ -28,7 +28,6 @@
     };
     const content = document.getElementById("content");
     const preview = document.getElementById("preview");
-    const status = document.getElementById("status");
     let dirty = false;
 
     const titleField = form.querySelector("[name=title]");
@@ -85,9 +84,7 @@
     const banner = document.getElementById("draft-banner");
     let stored = null;
     try { stored = JSON.parse(localStorage.getItem(draftKey())); } catch { }
-    if (new URLSearchParams(location.search).has("saved")) {
-        clearDraft();
-    } else if (stored && (stored.title !== titleField.value || stored.content !== content.value)) {
+    if (stored && (stored.title !== titleField.value || stored.content !== content.value)) {
         const when = new Date(stored.at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
         document.getElementById("draft-text").textContent = text.unsavedFrom.replace("{when}", when);
         banner.hidden = false;
@@ -136,14 +133,17 @@
     // parts that changed (message, tags, earlier versions) are refreshed from
     // the editor page the server answers with. Without JavaScript the form
     // is sent the ordinary way.
-    const saveButton = form.querySelector("[type=submit]");
-    const saveNote = form.querySelector("[data-save-note]");
-    const noteText = saveNote.textContent;
+    //
+    // The buttons are in the bar at the top, which says what the post is now.
+    // "Save draft" or "Save" keeps it that way; "Publish" and "Make draft"
+    // change it. (They're looked up each time, because saving replaces them.)
+    const saveButton = () => document.querySelector("[data-save]");
+    const saveNote = document.querySelector("[data-save-note]");
     let saving = false;
     const showNote = (message) => {
         saveNote.textContent = message;
         clearTimeout(showNote.timer);
-        showNote.timer = setTimeout(() => (saveNote.textContent = noteText), 4000);
+        showNote.timer = setTimeout(() => (saveNote.textContent = ""), 4000);
     };
     const showError = (html) => {
         document.getElementById("save-status").innerHTML = html;
@@ -154,15 +154,24 @@
         event.preventDefault();
         if (saving) return;
         saving = true;
-        saveButton.classList.add("is-busy");
+        const button = event.submitter ?? saveButton();
+        const hadFocus = button === document.activeElement;
+        button.classList.add("is-busy");
+        const fields = new URLSearchParams(new FormData(form));
+        fields.set("status", button.value);
+        dirty = false;
+        let isSaved = false;
         try {
             const response = await fetch(form.action, {
                 method: "POST",
-                body: new URLSearchParams(new FormData(form)),
+                body: fields,
             });
             const page = new DOMParser().parseFromString(await response.text(), "text/html");
             const address = new URL(response.url);
-            if (!response.ok || !address.searchParams.has("saved")) {
+            // Saved, the server sends us on to the post's own editor. (Signed
+            // out in the meantime, it would be the sign-in page.)
+            const saved = page.getElementById("editor-form");
+            if (!response.ok || !response.redirected || !saved) {
                 // The editor came back with a message, like "Add a title first."
                 // or that someone else saved it (then saving again goes through).
                 versionField.value = page.querySelector("[name=version]")?.value ?? versionField.value;
@@ -172,32 +181,37 @@
                     : `<div class="alert alert-error" role="alert">${text.saveFailed}</div>`);
                 return;
             }
-            clearDraft();
-            dirty = false;
+            // Unless more was typed while it was being saved.
+            if (!dirty) clearDraft();
             // A new post now has its own address; the server may also have
             // filled in or tidied the web address.
-            const saved = page.getElementById("editor-form");
             form.setAttribute("action", saved.getAttribute("action"));
             form.dataset.postId = saved.dataset.postId;
             versionField.value = saved.querySelector("[name=version]").value;
-            slugInput.value = saved.querySelector("[name=slug]").value;
             // Once published, its date stays: an empty field would mean "now"
-            // again at the next save.
-            const dateField = form.querySelector("[name=published_at]");
-            dateField.value = saved.querySelector("[name=published_at]").value;
+            // again at the next save. What was typed while saving stays too.
+            for (const field of [slugInput, dateField]) {
+                if (field.value !== fields.get(field.name)) continue;
+                field.value = saved.querySelector(`[name=${field.name}]`).value;
+            }
             showAddress();
-            address.searchParams.delete("saved");
-            history.replaceState(null, "", address.pathname + address.search);
+            history.replaceState(null, "", address.pathname);
             // The button's check and the note under it say "Saved.": no box.
             page.getElementById("save-status")?.replaceChildren();
+            button.classList.remove("is-busy");
             replaceLiveParts(page);
-            showDone(saveButton);
+            syncDate();
+            const after = button.isConnected ? button : saveButton();
+            if (hadFocus) after.focus();
+            showDone(after);
             showNote(text.saved);
+            isSaved = true;
         } catch {
             showError(`<div class="alert alert-error" role="alert">${text.saveFailed}</div>`);
         } finally {
             saving = false;
-            saveButton.classList.remove("is-busy");
+            if (!isSaved) dirty = true;
+            button.classList.remove("is-busy");
         }
     });
 
@@ -205,7 +219,7 @@
     document.addEventListener("keydown", (event) => {
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
             event.preventDefault();
-            form.requestSubmit();
+            form.requestSubmit(saveButton());
         }
     });
 
@@ -295,10 +309,35 @@
         form.addEventListener("submit", addTag, true);
     }
 
-    // The publish date only matters when scheduling or backdating
+    // A draft goes out right away; "Publish later" asks for a date. With one
+    // that's still to come, the button says "Schedule".
     const dateGroup = document.getElementById("date-group");
-    const syncDate = () => (dateGroup.hidden = status.value === "draft");
-    status.addEventListener("change", syncDate);
+    const dateField = form.querySelector("[name=published_at]");
+    const later = form.querySelector("[data-publish-later]");
+    function syncDate() {
+        const publish = document.querySelector("[data-publish]");
+        const showDate = !publish || Boolean(dateField.value) || later.dataset.open === "yes";
+        dateGroup.hidden = !showDate;
+        later.hidden = showDate;
+        if (!publish) return;
+        const waits = Boolean(dateField.value) && dateField.value > nowOnSite();
+        publish.textContent = waits ? publish.dataset.textSchedule : publish.dataset.textPublish;
+    }
+    // The date field is in the site's time zone, so compare with its clock.
+    function nowOnSite() {
+        const now = new Date();
+        const parts = new Intl.DateTimeFormat("sv-SE", {
+            timeZone: form.dataset.timezone, dateStyle: "short", timeStyle: "short",
+        });
+        return parts.format(now).replace(" ", "T");
+    }
+    later.addEventListener("click", () => {
+        later.dataset.open = "yes";
+        syncDate();
+        openUp(dateGroup);
+        dateField.focus();
+    });
+    dateField.addEventListener("input", syncDate);
     syncDate();
 
     const coverInput = document.getElementById("cover_image");
@@ -318,7 +357,8 @@
 
     // ---- The visual editor and the preview ----
 
-    const formatBar = document.querySelector(".format-bar");
+    const writing = document.querySelector("[data-writing]");
+    const formatBar = writing.querySelector(".format-bar");
     const visualBox = document.getElementById("visual-editor");
     const tabs = document.querySelectorAll(".segmented [data-mode]");
 
@@ -371,8 +411,7 @@
 
     async function showPreview(on) {
         tabs.forEach((tab) => tab.setAttribute("aria-selected", String((tab.dataset.mode === "preview") === on)));
-        visualBox.hidden = on;
-        formatBar.hidden = on;
+        writing.hidden = on;
         preview.hidden = !on;
         if (!on) return;
 
@@ -393,7 +432,7 @@
         })
     );
 
-    // ---- Formatting buttons ----
+    // ---- Formatting and adding ----
 
     const run = () => editor.chain().focus();
     const formats = {
@@ -514,6 +553,141 @@
         if (button) formats[button.dataset.format]();
     });
 
+    // Where the formatting buttons and "+" go: the buttons over the selected
+    // words (under them where there's no room, and on touch screens, whose own
+    // menu is above), "+" beside an empty line.
+    const insert = writing.querySelector("[data-insert]");
+    const insertOpen = insert.querySelector("[data-insert-open]");
+    const insertMenu = insert.querySelector(".insert-menu");
+    const touch = window.matchMedia("(hover: none)");
+    let selecting = false; // the mouse button is down
+
+    function placeTools() {
+        const { state, view } = editor;
+        const { selection } = state;
+        const area = writing.getBoundingClientRect();
+
+        const inside = view.hasFocus() || formatBar.contains(document.activeElement);
+        const words = !selection.empty && !selection.node && state.doc.textBetween(selection.from, selection.to).trim() !== "";
+        formatBar.hidden = !words || !inside || selecting;
+        if (!formatBar.hidden) {
+            const start = view.coordsAtPos(selection.from);
+            const end = view.coordsAtPos(selection.to);
+            const { offsetWidth, offsetHeight } = formatBar;
+            const middle = start.top === end.top ? (start.left + end.right) / 2 : start.left + offsetWidth / 2;
+            const left = Math.max(Math.min(middle - area.left - offsetWidth / 2, area.width - offsetWidth - 8), 8);
+            // The bar at the top of the page covers what's under it.
+            const above = start.top - offsetHeight - 8;
+            const under = touch.matches || above < document.querySelector(".editor-bar").getBoundingClientRect().bottom;
+            formatBar.style.left = `${left}px`;
+            formatBar.style.top = `${(under ? end.bottom + 8 : above) - area.top}px`;
+        }
+
+        const { $from } = selection;
+        const emptyLine = selection.empty && $from.depth === 1
+            && $from.parent.type.name === "paragraph" && $from.parent.childCount === 0;
+        if (!emptyLine) closeInsertMenu();
+        insert.hidden = !emptyLine;
+        if (emptyLine) {
+            const line = view.nodeDOM($from.before()).getBoundingClientRect();
+            const beside = line.left - area.left - insertOpen.offsetWidth - 6;
+            insert.classList.toggle("at-end", beside < 4);
+            insert.style.top = `${(line.top + line.bottom) / 2 - area.top - insertOpen.offsetHeight / 2}px`;
+            insert.style.left = beside < 4 ? "auto" : `${beside}px`;
+        }
+    }
+    editor.on("transaction", placeTools);
+    editor.on("focus", placeTools);
+    // After the focus has arrived where it's going.
+    writing.addEventListener("focusout", () => setTimeout(placeTools));
+    window.addEventListener("resize", placeTools);
+    document.fonts?.ready.then(placeTools);
+    visualBox.addEventListener("pointerdown", (event) => (selecting = event.pointerType === "mouse"));
+    document.addEventListener("pointerup", () => {
+        if (!selecting) return;
+        selecting = false;
+        setTimeout(placeTools);
+    });
+    formatBar.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") editor.commands.focus();
+    });
+
+    // "+": pictures, videos, headings, lists… and the boxes of the theme.
+    const boxItem = insertMenu.querySelector("[data-box-item]");
+    for (const box of themeBoxes.boxes) {
+        const item = boxItem.content.firstElementChild.cloneNode(true);
+        item.dataset.box = box.name;
+        item.append(box.label);
+        insertMenu.append(item);
+    }
+    const insertItems = () => [...insertMenu.querySelectorAll("[role=menuitem]")];
+
+    function closeInsertMenu() {
+        insertMenu.hidden = true;
+        insertOpen.setAttribute("aria-expanded", "false");
+    }
+    insertOpen.addEventListener("click", () => {
+        if (!insertMenu.hidden) return closeInsertMenu();
+        insertMenu.hidden = false;
+        insertOpen.setAttribute("aria-expanded", "true");
+        insertItems()[0].focus({ preventScroll: true });
+        insertMenu.scrollIntoView({ block: "nearest", behavior: lessMotion.matches ? "auto" : "smooth" });
+    });
+    insertMenu.addEventListener("click", (event) => {
+        const item = event.target.closest("[role=menuitem]");
+        if (!item) return;
+        closeInsertMenu();
+        editor.view.focus();
+        if (item.dataset.box) addBox(item.dataset.box);
+        else if (item.dataset.format) formats[item.dataset.format]();
+    });
+    insert.addEventListener("keydown", (event) => {
+        if (insertMenu.hidden) return;
+        const items = insertItems();
+        const at = items.indexOf(document.activeElement);
+        const next = {
+            ArrowDown: (at + 1) % items.length,
+            ArrowUp: (at - 1 + items.length) % items.length,
+            Home: 0,
+            End: items.length - 1,
+        }[event.key];
+        if (event.key === "Escape") {
+            closeInsertMenu();
+            editor.commands.focus();
+        } else if (next !== undefined) {
+            event.preventDefault();
+            items[next].focus();
+        }
+    });
+    document.addEventListener("pointerdown", (event) => {
+        if (!insert.contains(event.target)) closeInsertMenu();
+    });
+
+    // A new box takes the place of the empty line, with its fields open.
+    function addBox(name) {
+        const { $from } = editor.state.selection;
+        const at = $from.before();
+        editor.commands.insertContentAt({ from: at, to: $from.after() }, { type: "shortcode", attrs: { text: `[${name}]` } });
+        editor.view.nodeDOM(at)?.dispatchEvent(new CustomEvent("edit-box"));
+    }
+
+    // A contact form opens its window, like a theme's box opens its fields:
+    // by a click, or Enter while it's selected.
+    visualBox.addEventListener("click", (event) => {
+        const block = event.target.closest('[data-shortcode^="[contact-form"]');
+        if (!block) return;
+        editor.commands.setNodeSelection(editor.view.posAtDOM(block, 0));
+        editor.view.focus(); // where closing the window leads back to
+        formats.contactForm();
+    });
+    visualBox.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" || !/^\[contact-form[\s\]]/.test(editor.state.selection.node?.attrs.text ?? "")) return;
+        event.preventDefault();
+        event.stopPropagation();
+        formats.contactForm();
+    }, true);
+    placeTools();
+
     // Cmd/Ctrl+K adds a link (bold and italic are built into the editor).
     visualBox.addEventListener("keydown", (event) => {
         if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === "k") {
@@ -527,11 +701,11 @@
         formatBar.querySelectorAll("[title*='⌘']").forEach((b) => (b.title = b.title.replace("⌘", "Ctrl+")));
     }
 
-    // "Choose" sets the cover image; "Insert image" adds one at the cursor.
+    // "Choose" sets the cover image; "Image" in the "+" menu adds one at the cursor.
     document.querySelector("[data-picker=cover]").addEventListener("click", () =>
         openMediaPicker((url) => setCover(url))
     );
-    document.querySelector("[data-picker=insert]").addEventListener("click", () =>
+    insertMenu.querySelector("[data-picker=insert]").addEventListener("click", () =>
         openMediaPicker((url, alt) => run().setImage({ src: url, alt }).run())
     );
 })();

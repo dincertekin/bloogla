@@ -1,4 +1,4 @@
-//! Settings → Import & export: importing a WordPress site, and exporting.
+//! Settings → Backup: importing a WordPress site, and exporting.
 
 use super::{TestSite, ADMIN_EMAIL};
 use axum::http::StatusCode;

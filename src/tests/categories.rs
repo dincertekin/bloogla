@@ -58,9 +58,9 @@ async fn a_category_is_a_section_with_its_own_page_and_feed() {
     let edit = site.get(&format!("/admin/posts/{id}/edit")).await.body;
     assert!(edit.contains(&format!(r#"name="category_ids" value="{news}" checked"#)));
 
-    let settings = site.get("/admin/settings").await.body;
+    let appearance = site.get("/admin/themes").await.body;
     assert!(
-        settings.contains("/category/security-news"),
+        appearance.contains("/category/security-news"),
         "a menu suggestion"
     );
 

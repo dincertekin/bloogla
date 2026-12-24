@@ -431,3 +431,39 @@ async fn backup_storage_is_saved_with_its_secret_locked() {
         "the secret isn't shown again"
     );
 }
+
+#[tokio::test]
+async fn the_menu_is_saved_in_appearance_and_other_settings_leave_it_alone() {
+    let mut site = TestSite::with_owner().await;
+    let menu = "/admin/settings/general";
+    let saved = site
+        .post(menu, &[("menu_card", "1"), ("nav_menu", "Bread | /bread")])
+        .await;
+    assert!(saved.body.contains("Saved."), "{}", saved.body);
+    let refused = site
+        .post(menu, &[("menu_card", "1"), ("nav_menu", "Bread | bread")])
+        .await;
+    assert!(refused.body.contains("alert-error"));
+    site.post(menu, &[("posts_per_page", "5")]).await;
+    assert!(site.get("/").await.body.contains(">Bread</a>"));
+
+    // Emptied, it's gone.
+    site.post(menu, &[("menu_card", "1"), ("nav_menu", "")])
+        .await;
+    assert!(!site.get("/").await.body.contains(">Bread</a>"));
+}
+
+#[tokio::test]
+async fn parts_of_settings_keep_their_old_addresses() {
+    let mut site = TestSite::with_owner().await;
+    let page = site.get("/admin/settings").await.body;
+    for part in [
+        "subscribers",
+        "import-export",
+        "redirects",
+        "code",
+        "updates",
+    ] {
+        assert!(page.contains(&format!(r#"id="{part}""#)), "{part}");
+    }
+}
