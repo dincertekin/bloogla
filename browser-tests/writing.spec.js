@@ -176,3 +176,32 @@ test("marking a post as updated works without a reload, once", async ({ page }) 
     await expect(page.locator(".dt-updated")).toContainText("Updated");
     await expect(page.locator("meta[name=description]")).toHaveAttribute("content", "A pie for autumn.");
 });
+
+test("a box from the theme looks like a box, and is edited in fields", async ({ page }) => {
+    await write(page, "Boxes", "Words.", "draft");
+    // Saved through the page's own form, then opened again.
+    await page.evaluate(async () => {
+        const form = document.getElementById("editor-form");
+        const data = new URLSearchParams(new FormData(form));
+        data.set("content", '[note "Mind the gap." kind="warning"]\n\nWords.');
+        await fetch(form.action, { method: "POST", body: data });
+        window.skipUnloadWarning = true;
+    });
+    await page.reload();
+    const box = page.locator(".theme-box");
+    await expect(box).toHaveText("Mind the gap.");
+
+    await box.click();
+    await expect(box.getByText("Note", { exact: true })).toBeVisible();
+    await box.getByLabel("Text of “Note”").fill('Say "hello" [now]');
+    await box.getByRole("button", { name: "Done" }).click();
+    await expect(box).toHaveText("Say ”hello” (now)");
+    await expect(page.locator("#content")).toHaveValue('[note "Say ”hello” (now)" kind="warning"]\n\nWords.');
+
+    // Enter opens it again, Remove takes it out, and Undo brings it back.
+    await page.keyboard.press("Enter");
+    await box.getByRole("button", { name: "Remove" }).click();
+    await expect(box).toHaveCount(0);
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(box).toHaveText("Say ”hello” (now)");
+});

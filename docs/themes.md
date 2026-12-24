@@ -196,6 +196,11 @@ Add `shortcodes/<name>.html` to make `[name ...]` work in posts. The template
 gets `args` (values) and `params` (`key=value` pairs). Default's
 `shortcodes/note.html` turns `[note "Text" kind="warning"]` into a box.
 
+In the post editor, a shortcode on its own line looks like the box it makes.
+Click it to change it in plain fields. Bloogla finds the fields in your
+template: one for the text if it uses `args`, a list of lines if it loops over
+them (`{% for line in args %}`), and one for every `params.<name>`.
+
 ## Shared parts
 
 A few parts are built into Bloogla, so every theme can use them without its

@@ -1890,6 +1890,102 @@ code {
     font-size: 0.85rem;
 }
 
+/* A box from the site's theme ([note "…"]), drawn with the theme's own
+   template. The admin gives it one calm look, whatever the theme. */
+.visual-editor .theme-box {
+    margin: 0 0 1.25rem;
+    border: 1px solid var(--border-light);
+    border-radius: 10px;
+    background: var(--bg-card);
+    white-space: normal;
+}
+
+.theme-box-shown {
+    padding: 0.9rem 1.1rem;
+    cursor: pointer;
+}
+
+.visual-editor .theme-box:not(.is-open):hover {
+    background: var(--row-hover);
+}
+
+.visual-editor .theme-box-shown > * {
+    margin: 0;
+}
+
+.visual-editor .theme-box-shown :is(h2, h3, h4) {
+    margin: 0 0 0.4rem;
+    font-size: 1rem;
+    font-weight: 600;
+}
+
+/* The space around the box is the same on every side. */
+.visual-editor .theme-box-shown :is(ul, ol, p):last-child {
+    margin-bottom: 0;
+}
+
+.visual-editor .theme-box-shown figcaption {
+    margin: 0;
+}
+
+.theme-box-shown img {
+    max-width: 100%;
+    height: auto;
+    border-radius: 6px;
+}
+
+/* Being edited: its lines and settings as ordinary fields. */
+.visual-editor .theme-box.is-open {
+    border-color: var(--accent-black);
+    box-shadow: 0 0 0 1px var(--accent-black);
+    outline: none;
+}
+
+.theme-box-head {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.6rem 0.6rem 0.6rem 1.1rem;
+    border-bottom: 1px solid var(--border-light);
+    font-size: 0.875rem;
+}
+
+.theme-box-head b {
+    margin-right: auto;
+    font-weight: 600;
+}
+
+.theme-box-fields {
+    display: grid;
+    gap: 0.6rem;
+    padding: 1.1rem;
+}
+
+.theme-box-fields .btn {
+    justify-self: start;
+}
+
+.theme-box-line {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+}
+
+.theme-box-fields textarea {
+    display: block;
+    width: 100%;
+    overflow: hidden;
+    resize: none;
+}
+
+.theme-box-fields label {
+    display: grid;
+    gap: 0.35rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+}
+
 /* A shortcode with a name, like the contact form: read as a block, not code. */
 .visual-editor .shortcode-block.is-labelled {
     font-family: inherit;

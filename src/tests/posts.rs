@@ -909,3 +909,51 @@ async fn a_draft_opened_again_is_published_with_todays_date() {
     let editor = site.get("/admin/posts/1/edit").await.body;
     assert!(editor.contains(r#"value="2026-01-05T10:00""#));
 }
+
+#[tokio::test]
+async fn the_editor_shows_the_active_themes_boxes() {
+    let mut site = TestSite::with_owner().await;
+    site.post(
+        "/admin/posts",
+        &[
+            ("title", "Boxes"),
+            ("content", "[recipe \"Two <b>eggs</b>\" serves=\"4\"]"),
+            ("status", "published"),
+        ],
+    )
+    .await;
+    let before = site.get("/admin/posts/1/edit").await.body;
+    assert!(!before.contains("recipe&quot;"), "Default has no such box");
+
+    site.use_theme(&[(
+        "shortcodes/recipe.html",
+        "<aside>{% for line in args %}{{ line }}{% endfor %} for {{ params.serves }}</aside>",
+    )])
+    .await;
+    let editor = site.get("/admin/posts/1/edit").await.body;
+    let boxes = editor
+        .split("data-theme-boxes=\"")
+        .nth(1)
+        .and_then(|rest| rest.split('"').next())
+        .expect("the editor gets the theme's boxes")
+        .replace("&quot;", "\"")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&");
+    let boxes: serde_json::Value =
+        serde_json::from_str(&boxes).unwrap_or_else(|e| panic!("{e}: {boxes}"));
+    let recipe = boxes["boxes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["name"] == "recipe")
+        .expect("a box from the active theme");
+    assert_eq!(recipe["lines"], true);
+    assert_eq!(recipe["settings"][0]["label"], "Serves");
+    let drawn = &boxes["drawn"]["[recipe \"Two <b>eggs</b>\" serves=\"4\"]"];
+    assert_eq!(
+        drawn.as_str().map(str::trim),
+        Some("<aside>Two eggs for 4</aside>"),
+        "drawn by the theme, without the HTML in its text"
+    );
+}

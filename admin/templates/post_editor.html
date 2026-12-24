@@ -44,6 +44,12 @@
     data-text-visual-placeholder="{{ me.t("Start writing…") }}"
     data-text-writing-area="{% if post.is_page %}{{ me.t("Page text") }}{% else %}{{ me.t("Post text") }}{% endif %}"
     data-text-contact-form="{{ me.t("Contact form") }}"
+    data-theme-boxes="{{ theme_boxes }}"
+    data-text-box-remove="{{ me.t("Remove") }}"
+    data-text-box-done="{{ me.t("Done") }}"
+    data-text-box-add-line="{{ me.t("Add a line") }}"
+    data-text-box-remove-line="{{ me.t("Remove this line") }}"
+    data-text-box-text="{{ me.t("Text of “{name}”") }}"
     data-text-saved="{{ me.t("Saved.") }}"
     data-text-save-failed="{{ me.t("Couldn't save your changes. Please try again.") }}"
     action="{% if post.id == 0 %}{{ admin_path }}{% else %}{{ admin_path }}/{{ post.id }}/edit{% endif %}">

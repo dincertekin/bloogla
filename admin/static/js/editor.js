@@ -20,6 +20,11 @@
         writingArea: form.dataset.textWritingArea,
         saved: form.dataset.textSaved,
         saveFailed: form.dataset.textSaveFailed,
+        boxRemove: form.dataset.textBoxRemove,
+        boxDone: form.dataset.textBoxDone,
+        boxAddLine: form.dataset.textBoxAddLine,
+        boxRemoveLine: form.dataset.textBoxRemoveLine,
+        boxText: form.dataset.textBoxText,
     };
     const content = document.getElementById("content");
     const preview = document.getElementById("preview");
@@ -317,11 +322,37 @@
     const visualBox = document.getElementById("visual-editor");
     const tabs = document.querySelectorAll(".segmented [data-mode]");
 
+    // A box from the theme as the site shows it, or null when offline.
+    async function drawBox(shortcode) {
+        try {
+            const response = await fetch("/admin/preview", { method: "POST", body: new URLSearchParams({ content: shortcode }) });
+            return response.ok ? await response.text() : null;
+        } catch {
+            return null;
+        }
+    }
+
+    // The theme's boxes, and those in this post already drawn (posts.rs).
+    const themeBoxes = JSON.parse(form.dataset.themeBoxes);
+
     const editor = window.BlooglaVisualEditor.create({
         element: visualBox,
         markdown: content.value,
         placeholder: text.visualPlaceholder,
         shortcodeLabels: { "contact-form": text.contactForm },
+        boxes: themeBoxes.boxes,
+        boxTools: {
+            drawn: new Map(Object.entries(themeBoxes.drawn)),
+            draw: drawBox,
+            resized: changeHeight,
+            words: {
+                remove: text.boxRemove,
+                done: text.boxDone,
+                addLine: text.boxAddLine,
+                removeLine: text.boxRemoveLine,
+                text: text.boxText,
+            },
+        },
         onChange: (markdown) => {
             content.value = markdown;
             // Marks the post as changed and backs it up, like typing does.

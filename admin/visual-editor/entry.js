@@ -10,12 +10,14 @@ import { TaskList, TaskItem } from "@tiptap/extension-list";
 import { Markdown } from "@tiptap/markdown";
 import Subscript from "@tiptap/extension-subscript";
 import Superscript from "@tiptap/extension-superscript";
+import { boxView } from "./theme-box.js";
 
 // A shortcode on its own line, like [youtube URL], [toc] or [note "Text"].
 const SHORTCODE_LINE = /^\[([a-z][\w-]*)(?:[ \t][^\n\]]*)?\][ \t]*(?:\n|$)/i;
 
 // Shortcodes are kept exactly as written: shown as a block in the editor
-// and written back to Markdown unchanged. Those with a label (translated,
+// and written back to Markdown unchanged. A box from the theme is shown as
+// the theme draws it (theme-box.js). Those with a label (translated,
 // by name, e.g. "contact-form") show it, and their title="…", instead of
 // their text.
 const Shortcode = Node.create({
@@ -25,7 +27,7 @@ const Shortcode = Node.create({
     selectable: true,
     draggable: true,
     addOptions() {
-        return { labels: {} };
+        return { labels: {}, boxes: [], boxTools: null };
     },
     addAttributes() {
         return { text: { default: "" } };
@@ -40,6 +42,32 @@ const Shortcode = Node.create({
         const shown = label ? (title ? `${label}: ${title}` : label) : node.attrs.text;
         const attributes = { "data-shortcode": node.attrs.text, class: label ? "shortcode-block is-labelled" : "shortcode-block" };
         return ["div", mergeAttributes(HTMLAttributes, attributes), shown];
+    },
+    addNodeView() {
+        return ({ node, editor, getPos, HTMLAttributes }) => {
+            const name = node.attrs.text.match(/^\[([\w-]+)/)?.[1];
+            const box = this.options.boxes.find((known) => known.name === name);
+            if (box) return boxView({ node, editor, getPos, box, tools: this.options.boxTools });
+            const [tag, attributes, shown] = this.type.spec.toDOM(node);
+            const dom = document.createElement(tag);
+            for (const [key, value] of Object.entries({ ...HTMLAttributes, ...attributes })) {
+                if (key !== "text") dom.setAttribute(key, value);
+            }
+            dom.textContent = shown;
+            return { dom };
+        };
+    },
+    addKeyboardShortcuts() {
+        return {
+            // Enter opens the selected box's fields.
+            Enter: ({ editor }) => {
+                const { node, from } = editor.state.selection;
+                const dom = node?.type === this.type && editor.view.nodeDOM(from);
+                if (!dom?.classList.contains("theme-box")) return false;
+                dom.dispatchEvent(new CustomEvent("edit-box"));
+                return true;
+            },
+        };
     },
     markdownTokenName: "shortcode",
     markdownTokenizer: {
@@ -239,8 +267,9 @@ const MathInline = Node.create({
 
 window.BlooglaVisualEditor = {
     // `shortcodeLabels`: what some shortcodes show in the editor, by name,
-    // e.g. { "contact-form": "Contact form" }.
-    create({ element, markdown, placeholder, shortcodeLabels, onChange }) {
+    // e.g. { "contact-form": "Contact form" }. `boxes`: the boxes of the
+    // site's theme, and `boxTools`: what they need (see theme-box.js).
+    create({ element, markdown, placeholder, shortcodeLabels, boxes, boxTools, onChange }) {
         return new Editor({
             element,
             extensions: [
@@ -254,7 +283,7 @@ window.BlooglaVisualEditor = {
                 TableKit,
                 TaskList,
                 TaskItem.configure({ nested: true }),
-                Shortcode.configure({ labels: shortcodeLabels || {} }),
+                Shortcode.configure({ labels: shortcodeLabels || {}, boxes: boxes || [], boxTools }),
                 HtmlBlock,
                 SubscriptMark,
                 SuperscriptMark,

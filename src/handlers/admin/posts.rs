@@ -99,6 +99,8 @@ pub struct PostEditorTemplate {
     /// language (what visitors see unless the writer changes them).
     pub contact_heading: &'static str,
     pub contact_button: &'static str,
+    /// The theme's boxes for the visual editor, as JSON (see `theme_boxes`).
+    pub theme_boxes: String,
 }
 
 /// An earlier saved version listed in the editor.
@@ -372,6 +374,7 @@ async fn editor(
     let share_link = posts::preview_token(&state.pool, post.id)
         .await
         .map(|token| format!("{}/preview/{token}", state.config.base_url));
+    let theme_boxes = theme_boxes(state, me.lang, &post.content).await;
     let status = if error.is_some() {
         StatusCode::UNPROCESSABLE_ENTITY
     } else {
@@ -381,6 +384,7 @@ async fn editor(
     (
         status,
         PostEditorTemplate {
+            theme_boxes,
             contact_heading: site.language.t("Send a message"),
             contact_button: site.language.t("Send"),
             blog_name: site.blog_name.clone(),
@@ -410,6 +414,63 @@ async fn editor(
         },
     )
         .into_response()
+}
+
+/// What the visual editor needs to show the active theme's boxes, like
+/// `[note "…"]`: which ones there are and what they take, and those in this
+/// post as the theme draws them, so nothing moves while the editor opens.
+async fn theme_boxes(state: &AppState, lang: Lang, content: &str) -> String {
+    let active = settings::load(&state.pool).await.active_theme.clone();
+    let boxes = match state.themes.read() {
+        Ok(themes) => themes
+            .pick(&active)
+            .map_or(Vec::new(), |theme| theme.boxes.to_vec()),
+        Err(_) => Vec::new(),
+    };
+    let mut drawn = serde_json::Map::new();
+    for line in content.lines().map(str::trim) {
+        let name = line
+            .strip_prefix('[')
+            .and_then(|rest| rest.split([' ', ']']).next());
+        if name.is_some_and(|name| boxes.iter().any(|b| b.name == name)) {
+            let html = crate::content::render(state, line).await;
+            drawn.insert(line.to_string(), html.into());
+        }
+    }
+    let boxes: Vec<serde_json::Value> = boxes
+        .iter()
+        .map(|b| {
+            let settings: Vec<serde_json::Value> = b
+                .settings
+                .iter()
+                .map(|key| serde_json::json!({ "name": key, "label": box_label(lang, key) }))
+                .collect();
+            serde_json::json!({
+                "name": b.name,
+                "label": box_label(lang, &b.name),
+                "text": b.has_text,
+                "lines": b.has_lines,
+                "settings": settings,
+            })
+        })
+        .collect();
+    serde_json::json!({ "boxes": boxes, "drawn": drawn }).to_string()
+}
+
+/// A theme's name for something as people read it: `in-short` → "In short",
+/// translated when it's a word Bloogla knows, like "Title".
+fn box_label(lang: Lang, name: &str) -> String {
+    let words = name.replace(['-', '_'], " ");
+    let mut letters = words.chars();
+    let label = match letters.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + letters.as_str(),
+        None => return words,
+    };
+    match label.as_str() {
+        // What HTML calls the description of a picture.
+        "Alt" => lang.t("Description").to_string(),
+        _ => lang.t_owned(&label),
+    }
 }
 
 /// GET /admin/posts/:id/edit, /admin/pages/:id/edit -> Editor for an existing item.

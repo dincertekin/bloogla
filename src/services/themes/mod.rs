@@ -9,6 +9,7 @@
 //! marked as broken (with the reason, shown in Admin → Themes) and the site
 //! keeps working with the default theme.
 //!
+//! - `boxes`: what a theme adds for posts, like `[note "…"]`
 //! - `install`: writing and upgrading the bundled themes
 //! - `options`: the settings a theme offers (colors, texts...)
 
@@ -24,8 +25,10 @@ use std::path::Path;
 use std::time::SystemTime;
 use tera::Tera;
 
+mod boxes;
 mod install;
 pub mod options;
+pub use boxes::ThemeBox;
 pub use install::install_bundled;
 use options::ThemeOption;
 
@@ -211,6 +214,7 @@ pub struct UsableTheme<'a> {
     pub id: &'a str,
     pub meta: &'a ThemeMeta,
     pub tera: &'a Tera,
+    pub boxes: &'a [ThemeBox],
 }
 
 struct LoadedTheme {
@@ -219,6 +223,8 @@ struct LoadedTheme {
     tera: Option<Tera>,
     /// When its newest file changed, as it was loaded (see `reload_if_changed`).
     changed: Option<SystemTime>,
+    /// The boxes it adds for posts.
+    boxes: Vec<ThemeBox>,
 }
 
 /// Every installed theme with its templates, kept in `AppState`.
@@ -288,6 +294,13 @@ impl Themes {
             info,
             tera: Some(tera),
             changed: None,
+            boxes: templates
+                .iter()
+                .filter_map(|(path, text)| {
+                    let name = path.strip_prefix("shortcodes/")?.strip_suffix(".html")?;
+                    Some(boxes::describe(name, text))
+                })
+                .collect(),
         };
         self.themes.insert(id.to_string(), theme);
     }
@@ -306,6 +319,7 @@ impl Themes {
             id: &theme.info.id,
             meta: &theme.info.meta,
             tera: theme.tera.as_ref()?,
+            boxes: &theme.boxes,
         })
     }
 
@@ -383,6 +397,7 @@ fn load_theme(id: &str, dir: &Path) -> LoadedTheme {
         },
         tera: None,
         changed,
+        boxes: Vec::new(),
     };
     let unnamed = || ThemeMeta {
         name: id.to_string(),
@@ -440,6 +455,7 @@ fn load_theme(id: &str, dir: &Path) -> LoadedTheme {
         },
         tera: Some(tera),
         changed,
+        boxes: boxes::read(dir),
     }
 }
 
