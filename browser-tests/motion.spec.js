@@ -116,3 +116,26 @@ test("Undo brings the last post back where it was, after deleting several", asyn
     await expect(page.locator("#trash-notice")).toBeEmpty();
     expect(await titles.allTextContents()).toEqual(before.filter((name) => name !== "Third"));
 });
+
+test("clicking quickly from page to page never loses a click", async ({ page }) => {
+    await page.goto(`${address}/admin`);
+    const places = [];
+    for (const path of ["posts", "pages", "media", "comments", "categories", "tags", "users"]) {
+        const box = await page.locator(`.sidebar a[href="/admin/${path}"]`).boundingBox();
+        places.push([path, box.x + 40, box.y + box.height / 2]);
+    }
+    for (const [path, x, y] of places) {
+        // As soon as the last page is there, while it's still moving in.
+        await page.mouse.click(x, y);
+        await page.waitForURL(`${address}/admin/${path}`, { timeout: 2000, waitUntil: "commit" });
+        await page.waitForFunction(() => document.readyState !== "loading");
+    }
+    // In the content too, not only in the sidebar.
+    await page.goto(`${address}/admin/users`);
+    await page.locator('.sidebar a[href="/admin/posts"]').click({ noWaitAfter: true });
+    await page.waitForURL(`${address}/admin/posts`, { waitUntil: "commit" });
+    await page.waitForFunction(() => document.querySelector(".page-header .btn-primary") && document.readyState !== "loading");
+    const button = await page.locator(".page-header .btn-primary").boundingBox();
+    await page.mouse.click(button.x + 20, button.y + button.height / 2);
+    await expect(page).toHaveURL(`${address}/admin/posts/new`, { timeout: 2000 });
+});

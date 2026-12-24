@@ -3079,38 +3079,34 @@ html {
    changes. The old content steps back and fades out quickly, then the new
    content rises softly into place. They barely overlap, so text never shows
    twice (a plain crossfade does, and looks blurry), and nothing is scaled, so
-   text stays sharp. Browsers without view transitions show the new page. */
+   text stays sharp. Browsers without view transitions show the new page.
+
+   Only the old content is a picture in the transition (admin.js names it when
+   it leaves). A browser ignores clicks on whatever is a picture, so the new
+   page is never one: it can be clicked from the first moment. */
 @view-transition {
     navigation: auto;
 }
 
-.main-content {
-    view-transition-name: page;
+:root {
+    view-transition-name: none;
 }
 
-/* Everything else is the same on every page, so it changes at once. */
-::view-transition-old(root) {
-    display: none;
-}
-
-::view-transition-new(root) {
-    animation: none;
-}
-
-/* The content area takes its new size at once instead of stretching. */
-::view-transition-group(page) {
-    animation: none;
+::view-transition {
+    pointer-events: none;
 }
 
 ::view-transition-old(page) {
-    animation: page-out 80ms cubic-bezier(0.4, 0, 1, 1) both;
+    /* Gone after 80ms; the rest is time for the new content, below. */
+    animation: page-out 270ms cubic-bezier(0.4, 0, 1, 1) both;
 }
 
-::view-transition-new(page) {
-    animation: page-in 220ms cubic-bezier(0.16, 1, 0.3, 1) 40ms both;
+:root:active-view-transition .main-content {
+    animation: page-in 220ms cubic-bezier(0.16, 1, 0.3, 1) 40ms backwards;
 }
 
 @keyframes page-out {
+    30%,
     to {
         opacity: 0;
         transform: translateY(-6px);

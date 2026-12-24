@@ -218,12 +218,19 @@ function reloadWithMessage(form, html) {
     location.replace(location.pathname + location.search);
 }
 
-// Reloading the same page: skip the page transition on both sides, so the
-// page is swapped in place instead of fading out and in.
+// Going to another page: the old content fades out and the new one rises in
+// ("moving between pages" in style.css). Reloading the same page skips that on
+// both sides, so it's swapped in place.
+const mainContent = document.querySelector(".main-content");
 let reloadingInPlace = false;
 window.addEventListener("pageswap", (event) => {
     if (reloadingInPlace) event.viewTransition?.skipTransition();
+    else mainContent?.style.setProperty("view-transition-name", "page");
 });
+// When the browser brings back a page it kept (the Back button).
+window.addEventListener("pagereveal", () => mainContent?.style.removeProperty("view-transition-name"));
+// A click ends the movement, so what it opens is in its right place at once.
+document.addEventListener("click", () => document.activeViewTransition?.skipTransition(), true);
 
 let flash = null;
 try {
