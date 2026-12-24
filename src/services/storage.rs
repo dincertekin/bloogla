@@ -89,7 +89,7 @@ pub async fn run_daily_copy(pool: &SqlitePool, uploads: &std::path::Path) {
 /// Make the backup .zip, send it, and remember how it went (shown in
 /// Settings → Backup and on the Dashboard).
 async fn copy_backup(pool: &SqlitePool, storage: &Storage, uploads: &std::path::Path) {
-    let archive = crate::services::backup::timestamped_path("storage-").with_extension("zip");
+    let archive = crate::services::backup::temporary_archive_path("storage");
     let result = match crate::services::backup::write_backup(pool, uploads, &archive).await {
         Ok(()) => {
             let name = format!(

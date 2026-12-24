@@ -189,6 +189,26 @@ async fn admins_can_download_a_backup() {
 }
 
 #[tokio::test]
+async fn backups_made_in_the_same_second_dont_collide() {
+    use crate::services::backup::create_download;
+
+    let site = TestSite::with_owner().await;
+    let uploads = site.folder.join("uploads");
+    let (first, second, third) = tokio::join!(
+        create_download(&site.pool, &uploads),
+        create_download(&site.pool, &uploads),
+        create_download(&site.pool, &uploads),
+    );
+    for archive in [first, second, third] {
+        let archive = archive.expect("every download gets a backup");
+        let file = std::fs::File::open(&archive).expect("its own file");
+        let mut zip = zip::ZipArchive::new(file).expect("a .zip");
+        assert!(zip.by_name("data/bloogla.db").is_ok());
+        std::fs::remove_file(archive).expect("delete it");
+    }
+}
+
+#[tokio::test]
 async fn a_downloaded_backup_restores_the_site() {
     use std::io::Read;
 

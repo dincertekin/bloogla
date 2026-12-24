@@ -61,9 +61,16 @@ pub async fn copy_database(pool: &SqlitePool, target: &Path) -> Result<(), Backu
 }
 
 /// Default path for a backup taken now, e.g. `data/backups/bloogla-20261002-101500.db`.
-pub fn timestamped_path(prefix: &str) -> PathBuf {
+fn timestamped_path(prefix: &str) -> PathBuf {
     let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S");
     PathBuf::from(BACKUP_DIR).join(format!("{prefix}bloogla-{stamp}.db"))
+}
+
+/// A path for a .zip that is sent somewhere and then deleted. Random, so two
+/// people asking in the same second don't get each other's file.
+pub fn temporary_archive_path(kind: &str) -> PathBuf {
+    let random = crate::app::security::random_hex(8);
+    PathBuf::from(BACKUP_DIR).join(format!("{kind}-{random}.zip"))
 }
 
 /// Bloogla 1.0 turned daily backups off with `BLOOGLA_AUTO_BACKUP=false`;
@@ -211,7 +218,7 @@ pub async fn write_backup_before(
 /// [`write_backup`] to a new file in `data/backups/`, for downloading. The
 /// caller sends it and deletes it.
 pub async fn create_download(pool: &SqlitePool, uploads: &Path) -> Result<PathBuf, BackupError> {
-    let archive = timestamped_path("download-").with_extension("zip");
+    let archive = temporary_archive_path("download");
     write_backup(pool, uploads, &archive).await?;
     Ok(archive)
 }

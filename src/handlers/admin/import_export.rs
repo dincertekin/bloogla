@@ -185,7 +185,7 @@ pub async fn export_markdown(
     State(state): State<AppState>,
     Extension(me): Extension<CurrentUser>,
 ) -> Response {
-    let archive = crate::services::backup::timestamped_path("export-").with_extension("zip");
+    let archive = crate::services::backup::temporary_archive_path("export");
     let written = match archive.parent().map(std::fs::create_dir_all) {
         Some(Err(e)) => Err(e),
         _ => crate::services::export::write_markdown_archive(&state, &archive).await,
