@@ -28,6 +28,166 @@
 // in the menu bounce when they change (see "Feel" below and "MOTION" in
 // style.css).
 
+// ---- Motion: how things come, go and move ----
+// Every list, box and message on every admin page moves with these, so they
+// all feel the same and nothing jumps.
+
+const lessMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+const MOVE = { duration: 240, easing: "cubic-bezier(0.2, 0, 0, 1)" };
+
+// The room an element takes up now, also in the middle of a movement.
+function roomOf(element) {
+    const style = getComputedStyle(element);
+    const names = ["height", "minHeight", "marginTop", "marginBottom", "paddingTop", "paddingBottom",
+        "borderTopWidth", "borderBottomWidth", "opacity"];
+    return Object.fromEntries(names.map((name) => [name, style[name]]));
+}
+
+// No room at all. In a list with gaps, its gap goes too.
+function noRoom(element) {
+    const gap = parseFloat(getComputedStyle(element.parentElement).rowGap) || 0;
+    return { height: "0px", minHeight: "0px", marginTop: "0px", marginBottom: `${-gap}px`, paddingTop: "0px",
+        paddingBottom: "0px", borderTopWidth: "0px", borderBottomWidth: "0px", opacity: 0 };
+}
+
+// The movement each element is in, so a new one starts from where it is.
+const moving = new WeakMap();
+
+// When the movement that's going on ends. Other work waits for it, so it
+// never makes a movement stutter.
+let movingUntil = 0;
+const afterMovement = () => new Promise((resolve) => setTimeout(resolve, Math.max(0, movingUntil - performance.now())));
+
+function changeRoom(element, from, to, after = () => { }) {
+    moving.get(element)?.cancel();
+    element.style.overflow = "hidden";
+    movingUntil = performance.now() + MOVE.duration + 40;
+    // `fill` keeps a closed element closed until it's taken off the page.
+    const movement = element.animate([from, to], { ...MOVE, fill: "forwards" });
+    moving.set(element, movement);
+    movement.onfinish = after;
+}
+
+// Close up: the element shrinks to nothing and what's below glides up into
+// its place. `after` runs once it's closed.
+function closeUp(element, after) {
+    if (lessMotion.matches) return after?.();
+    changeRoom(element, roomOf(element), noRoom(element), after);
+}
+
+// Open up: the other way round, for something new on the page.
+function openUp(element) {
+    if (lessMotion.matches) return;
+    const from = moving.has(element) ? roomOf(element) : noRoom(element);
+    moving.get(element)?.cancel();
+    changeRoom(element, from, roomOf(element), () => settle(element));
+}
+
+// Back to an ordinary element, with no trace of the movement.
+function settle(element) {
+    moving.get(element)?.cancel();
+    moving.delete(element);
+    element.style.overflow = "";
+}
+
+// The element's content changed: go gently from its old height to the new.
+function changeHeight(element, height) {
+    const now = element.offsetHeight;
+    if (height === now || lessMotion.matches) return;
+    changeRoom(element, { height: `${height}px` }, { height: `${now}px` }, () => settle(element));
+}
+
+// A browser gets ready for animations at the first one on a page, which
+// makes that one stutter. So the first is one nobody sees, right after the
+// page is there.
+window.addEventListener("load", () => setTimeout(() => {
+    const rehearsal = document.createElement("div");
+    rehearsal.className = "visually-hidden";
+    rehearsal.setAttribute("aria-hidden", "true");
+    document.body.append(rehearsal);
+    openUp(rehearsal);
+    glide([rehearsal], () => (rehearsal.style.top = "1px"));
+    closeUp(rehearsal, () => rehearsal.remove());
+}, 300));
+
+// Where elements are on the screen, for `glideFrom`.
+const placesOf = (elements) => new Map(elements.map((element) => [element, element.getBoundingClientRect()]));
+
+// Let elements glide to where they are now from where they were ("FLIP":
+// they're already in their new place, and the animation starts at the old).
+function glideFrom(places) {
+    for (const element of places.keys()) moving.get(element)?.cancel();
+    if (lessMotion.matches) return;
+    movingUntil = performance.now() + MOVE.duration + 40;
+    const steps = [...places].map(([element, old]) => {
+        const now = element.getBoundingClientRect();
+        return [element, old.left - now.left, old.top - now.top];
+    });
+    for (const [element, x, y] of steps) {
+        if (!x && !y) continue;
+        moving.set(element, element.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: "none" }], MOVE));
+    }
+}
+
+// Change the order or number of elements with `change`; they glide there.
+function glide(elements, change) {
+    const places = placesOf(elements);
+    change();
+    glideFrom(places);
+}
+
+// A card in a grid: it fades where it is while the others close the gap.
+function liftOut(card) {
+    const others = [...card.parentElement.children].filter((other) => other !== card);
+    const { offsetLeft, offsetTop, offsetWidth, offsetHeight } = card;
+    glide(others, () => {
+        Object.assign(card.style, {
+            position: "absolute",
+            left: `${offsetLeft}px`,
+            top: `${offsetTop}px`,
+            width: `${offsetWidth}px`,
+            height: `${offsetHeight}px`,
+        });
+    });
+    if (!lessMotion.matches) card.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, fill: "forwards" });
+}
+
+// Whatever an htmx button removes (hx-swap="delete swap:260ms") closes up
+// first; htmx takes it off the page when that time is over.
+document.addEventListener("htmx:beforeSwap", (event) => {
+    const { requestConfig, target, shouldSwap } = event.detail;
+    const swap = requestConfig?.elt?.getAttribute?.("hx-swap") || "";
+    if (!shouldSwap || !swap.startsWith("delete") || !target) return;
+    if (getComputedStyle(target.parentElement).display === "grid") liftOut(target);
+    else closeUp(target);
+});
+
+// Something new at the top of a list (hx-swap="afterbegin") opens up.
+document.addEventListener("htmx:afterSwap", (event) => {
+    const { requestConfig, target } = event.detail;
+    const swap = requestConfig?.elt?.getAttribute?.("hx-swap") || "";
+    const added = target?.firstElementChild;
+    if (!swap.startsWith("afterbegin") || !added?.matches("[data-item]")) return;
+    syncEmptyList(target);
+    openUp(added);
+});
+
+// After an upload the whole picture list is replaced: the pictures that were
+// there glide to their new places, and the new ones fade in.
+let picturePlaces = new Map();
+document.addEventListener("htmx:beforeSwap", (event) => {
+    if (event.detail.target?.id !== "media-page") return;
+    picturePlaces = new Map([...document.querySelectorAll("#media-list [data-item]")]
+        .map((card) => [card.id, card.getBoundingClientRect()]));
+});
+document.addEventListener("htmx:afterSwap", () => {
+    if (picturePlaces.size === 0) return;
+    const cards = [...document.querySelectorAll("#media-list [data-item]")];
+    glideFrom(new Map(cards.filter((card) => picturePlaces.has(card.id)).map((card) => [card, picturePlaces.get(card.id)])));
+    cards.filter((card) => !picturePlaces.has(card.id)).forEach((card) => card.classList.add("fade-in"));
+    picturePlaces = new Map();
+});
+
 // ---- A message kept across a reload ----
 // Some changes affect the whole page, like its language. The server then
 // answers with HX-Trigger: reload-page and the message to show. In order:
@@ -108,8 +268,11 @@ function replaceLiveParts(doc) {
     document.querySelectorAll("[data-live][id]").forEach((part) => {
         const fresh = doc.getElementById(part.id);
         if (!fresh || fresh.outerHTML === part.outerHTML) return;
+        const height = part.offsetHeight;
         part.replaceWith(fresh);
         htmx.process(fresh);
+        // A part that got taller or shorter moves what's below it gently.
+        if (part.tagName === "DIV") changeHeight(fresh, height);
         // A count next to a menu item bounces once when it changes.
         if (fresh.classList.contains("nav-badge") && !fresh.hidden && fresh.textContent !== part.textContent) {
             fresh.classList.add("pop");
@@ -117,12 +280,39 @@ function replaceLiveParts(doc) {
     });
 }
 
-async function refreshLiveParts() {
+// "Undo" after moving something to the trash: its row opens up again where it
+// was, found from the page as the server has it now.
+function bringBackRows(doc) {
+    document.querySelectorAll(".item-list[id]").forEach((list) => {
+        const rows = [...(doc.getElementById(list.id)?.children ?? [])];
+        // From the end, so the row that comes after it is already there.
+        rows.reverse().forEach((row, i) => {
+            if (document.getElementById(row.id)) return;
+            const next = i > 0 ? document.getElementById(rows[i - 1].id) : null;
+            const back = document.importNode(row, true);
+            list.insertBefore(back, next);
+            htmx.process(back);
+            syncEmptyList(list);
+            openUp(back);
+        });
+    });
+}
+
+// Only the newest answer counts: after several quick changes, an older one
+// could arrive last and show old numbers.
+let refreshes = 0;
+async function refreshLiveParts(undone = false) {
     if (!document.querySelector("[data-live][id]")) return;
+    const mine = ++refreshes;
     try {
         const response = await fetch(location.href);
         if (!response.ok) return;
-        replaceLiveParts(new DOMParser().parseFromString(await response.text(), "text/html"));
+        const html = await response.text();
+        await afterMovement();
+        if (mine !== refreshes && !undone) return;
+        const doc = new DOMParser().parseFromString(html, "text/html");
+        replaceLiveParts(doc);
+        if (undone) bringBackRows(doc);
     } catch {
         // Offline for a moment: the parts keep their old text until the next change.
     }
@@ -138,7 +328,7 @@ document.addEventListener("htmx:afterRequest", (event) => {
         const button = sendingButton(elt, null, requestConfig);
         if (button) showDone(button);
         const form = elt.closest("form");
-        const pause = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 650;
+        const pause = lessMotion.matches ? 0 : 450;
         setTimeout(() => reloadWithMessage(form, xhr.responseText), pause);
         return;
     }
@@ -148,7 +338,7 @@ document.addEventListener("htmx:afterRequest", (event) => {
     }
     // Errors change nothing; the media chooser only adds images.
     if (xhr.responseText.includes("alert-error") || elt.closest("#media-modal")) return;
-    refreshLiveParts();
+    refreshLiveParts(xhr.getResponseHeader("HX-Trigger") === "undone");
 });
 
 // Validation and account slowdowns can return HTML messages: show them.
@@ -197,8 +387,8 @@ document.addEventListener("click", (event) => {
 // come from <body data-show-password data-hide-password> (translated).
 // Browsers' own eyes are hidden in style.css (Edge shows one only sometimes).
 
-const EYE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
-const EYE_OFF = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.9 10.9 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.1"/><path d="M6.6 6.6C3.9 8.4 2 12 2 12s3.6 7 10 7a10.6 10.6 0 0 0 5.4-1.4"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
+const EYE = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.544 11.045C21.848 11.4713 22 11.6845 22 12C22 12.3155 21.848 12.5287 21.544 12.955C20.1779 14.8706 16.6892 19 12 19C7.31078 19 3.8221 14.8706 2.45604 12.955C2.15201 12.5287 2 12.3155 2 12C2 11.6845 2.15201 11.4713 2.45604 11.045C3.8221 9.12944 7.31078 5 12 5C16.6892 5 20.1779 9.12944 21.544 11.045Z"/><path d="M15 12C15 10.3431 13.6569 9 12 9C10.3431 9 9 10.3431 9 12C9 13.6569 10.3431 15 12 15C13.6569 15 15 13.6569 15 12Z"/></svg>';
+const EYE_OFF = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 8C22 8 18 14 12 14C6 14 2 8 2 8"/><path d="M15 13.5L16.5 16"/><path d="M20 11L22 13"/><path d="M2 13L4 11"/><path d="M9 13.5L7.5 16"/></svg>';
 
 function addPasswordEyes(root) {
     const labels = document.body.dataset;
@@ -243,7 +433,13 @@ function shake(element) {
     element.classList.remove("shake");
     void element.offsetWidth; // Start again even if it's already shaking.
     element.classList.add("shake");
-    element.addEventListener("animationend", () => element.classList.remove("shake"), { once: true });
+    // Not when something inside it (like the check in a button) finishes.
+    const stop = (event) => {
+        if (event.animationName !== "shake") return;
+        element.classList.remove("shake");
+        element.removeEventListener("animationend", stop);
+    };
+    element.addEventListener("animationend", stop);
 }
 
 // A check mark drawn as a line, so CSS can draw it stroke by stroke.
@@ -254,7 +450,7 @@ function drawnCheck(className) {
     svg.setAttribute("class", className);
     svg.setAttribute("aria-hidden", "true");
     const path = document.createElementNS(svgNs, "path");
-    path.setAttribute("d", "M5 12.5l4.5 4.5L19 7.5");
+    path.setAttribute("d", "M5 14L8.5 17.5L19 6.5");
     svg.append(path);
     return svg;
 }
@@ -262,8 +458,6 @@ function drawnCheck(className) {
 // After saving: the button shows a check for a moment, then its label again.
 function showDone(button) {
     if (button.classList.contains("is-done")) return;
-    // The label goes transparent; the check keeps the label's color.
-    button.style.setProperty("--check-color", getComputedStyle(button).color);
     const check = drawnCheck("btn-check");
     button.append(check);
     button.classList.add("is-done");
@@ -307,9 +501,17 @@ document.addEventListener("htmx:afterSettle", (event) => {
 });
 
 // ---- Feedback while waiting ----
-// htmx marks a form or button with .htmx-request while it saves; ordinary
-// forms that load a new page get .is-busy on their button (see style.css).
+// The button that was clicked gets .is-busy until the answer is there (see
+// style.css), also in ordinary forms that load a new page.
 
+document.addEventListener("htmx:beforeRequest", (event) => {
+    const { elt, requestConfig } = event.detail;
+    if (requestConfig.verb !== "get") sendingButton(elt, null, requestConfig)?.classList.add("is-busy");
+});
+document.addEventListener("htmx:afterRequest", (event) => {
+    const { elt, requestConfig } = event.detail;
+    sendingButton(elt, null, requestConfig)?.classList.remove("is-busy");
+});
 document.addEventListener("submit", (event) => {
     if (event.defaultPrevented || !event.submitter) return;
     event.submitter.classList.add("is-busy");
@@ -327,6 +529,14 @@ document.addEventListener("htmx:afterSettle", (event) => {
             setTimeout(() => alert.remove(), 300);
         }, 5000);
     });
+});
+
+// ---- File buttons ----
+// Choosing a file sends it right away (.file-button, hx-trigger="change").
+// Forgetting the last choice lets the same file be chosen again, for example
+// after correcting it.
+document.addEventListener("click", (event) => {
+    if (event.target.matches(".file-button input")) event.target.value = "";
 });
 
 // ---- Modals ----
@@ -347,7 +557,7 @@ function closeModal(modal) {
     modal.classList.remove("active");
     const back = modal.returnFocus;
     modal.returnFocus = null;
-    if (back && back.isConnected) back.focus();
+    if (back && back.isConnected) back.focus({ preventScroll: true });
 }
 
 // What Tab can reach inside a pop-up, in order.
@@ -440,9 +650,9 @@ document.addEventListener("click", (event) => {
 
     confirmButton.setAttribute("hx-delete", trigger.dataset.deleteUrl);
     if (trigger.dataset.deleteTarget) {
-        // The item fades out (see .htmx-swapping in style.css) before it goes.
+        // The item closes up before it goes (see "Motion" above).
         confirmButton.setAttribute("hx-target", trigger.dataset.deleteTarget);
-        confirmButton.setAttribute("hx-swap", "delete swap:280ms");
+        confirmButton.setAttribute("hx-swap", "delete swap:260ms");
     } else {
         confirmButton.removeAttribute("hx-target");
         confirmButton.setAttribute("hx-swap", "none");
@@ -454,9 +664,6 @@ document.addEventListener("click", (event) => {
 document.addEventListener("htmx:afterRequest", (event) => {
     if (!confirmButton || event.detail.elt !== confirmButton) return;
     if (event.detail.successful) {
-        const removed = deleteTrigger && deleteTrigger.dataset.deleteTarget
-            && document.querySelector(deleteTrigger.dataset.deleteTarget);
-        if (removed) closeUp(removed);
         const redirect = deleteTrigger && deleteTrigger.dataset.deleteRedirect;
         if (redirect) {
             window.skipUnloadWarning = true;
@@ -469,25 +676,6 @@ document.addEventListener("htmx:afterRequest", (event) => {
     }
 });
 
-// A row being removed shrinks to nothing, so the rows below glide up into its
-// place (htmx removes it once the time in hx-swap="delete swap:…" is over).
-// Cards in a grid just fade: their neighbours move to new spots instead.
-function closeUp(element) {
-    if (element.classList.contains("collapsing")) return;
-    if (getComputedStyle(element.parentElement).display.includes("grid")) return;
-    element.style.height = `${element.offsetHeight}px`;
-    void element.offsetHeight; // Take the height as the starting point.
-    element.classList.add("collapsing");
-}
-
-// Any row an htmx button removes (hx-swap="delete swap:…", like Approve in
-// Comments or Move to trash in Posts) closes up the same way.
-document.addEventListener("htmx:beforeSwap", (event) => {
-    const { requestConfig, target, shouldSwap } = event.detail;
-    const swap = requestConfig?.elt?.getAttribute?.("hx-swap") || "";
-    if (shouldSwap && swap.startsWith("delete") && target?.matches?.("[data-item]")) closeUp(target);
-});
-
 // ---- Changing several posts at once ----
 // <form data-bulk id="bulk-form"> holds a bar (data-bulk-bar) that shows while
 // rows are ticked; each row's checkbox has form="bulk-form". The count says
@@ -497,6 +685,9 @@ function syncBulk(form) {
     const picks = [...document.querySelectorAll(`input[form="${form.id}"]`)];
     const ticked = picks.filter((pick) => pick.checked);
     picks.forEach((pick) => pick.closest("[data-item]")?.classList.toggle("selected", pick.checked));
+    // The bar takes the place of "Select all" in the same row, so the list
+    // below never moves.
+    form.classList.toggle("has-ticked", ticked.length > 0);
     form.querySelector("[data-bulk-bar]").hidden = ticked.length === 0;
     const count = form.querySelector("[data-bulk-count]");
     count.textContent = ticked.length === 1
@@ -541,8 +732,11 @@ document.addEventListener("htmx:afterRequest", (event) => {
 
 document.addEventListener("click", async (event) => {
     const button = event.target.closest("[data-copy]");
-    if (!button) return;
+    if (!button || button.classList.contains("is-copied")) return;
     const label = button.textContent;
+    // As wide as it was, so the buttons beside it stay where they are.
+    button.style.minWidth = `${button.getBoundingClientRect().width}px`;
+    button.classList.add("is-copied");
     try {
         await navigator.clipboard.writeText(button.dataset.copy);
         button.textContent = button.dataset.copied || label;
@@ -550,7 +744,11 @@ document.addEventListener("click", async (event) => {
     } catch {
         button.textContent = button.dataset.copyFailed || label;
     }
-    setTimeout(() => (button.textContent = label), 1200);
+    setTimeout(() => {
+        button.textContent = label;
+        button.style.minWidth = "";
+        button.classList.remove("is-copied");
+    }, 1200);
 });
 
 // ---- Selects that reload the page with a new query value ----
@@ -642,6 +840,8 @@ if (tabs) {
     const choose = (link) => {
         history.replaceState(null, "", "#" + link.dataset.tab);
         openTab(link.dataset.tab);
+        // From now on panels rise in; the first one came with the page.
+        document.body.classList.add("tab-switched");
     };
     // Screen readers announce which panel belongs to which tab.
     links.forEach((link) => {

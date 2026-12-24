@@ -100,6 +100,9 @@ pub struct GeneralSettingsForm {
     pub publisher_type: Option<String>,
     /// URL of the favicon, usually from the media library.
     pub site_icon: Option<String>,
+    /// Sent by the "Code & ads" card. Its text boxes may be empty, and empty
+    /// fields arrive as if they weren't sent.
+    pub code_card: Option<String>,
     /// Code for every page (see `content::seo::check_head_code`).
     pub head_code: Option<String>,
     /// Checkbox: the code for every page may load from other sites.
@@ -239,6 +242,39 @@ pub async fn update_general(
         {
             return settings_error(me.lang, "Choose the site icon from your media library.");
         }
+        values.extend([
+            ("blog_name", blog_name),
+            (
+                "blog_description",
+                form.blog_description.unwrap_or_default().trim().to_string(),
+            ),
+            (
+                "publisher_name",
+                form.publisher_name.unwrap_or_default().trim().to_string(),
+            ),
+            ("publisher_type", publisher_type.to_string()),
+            ("news_site", form.news_site.is_some().to_string()),
+            (
+                "language",
+                form.language
+                    .as_deref()
+                    .and_then(Lang::parse)
+                    .unwrap_or_default()
+                    .code()
+                    .to_string(),
+            ),
+            ("site_icon", site_icon),
+        ]);
+        if let Some(zone) = form.timezone.as_deref() {
+            if zone.parse::<chrono_tz::Tz>().is_err() {
+                return settings_error(me.lang, "Choose a time zone from the list.");
+            }
+            values.push(("timezone", zone.to_string()));
+        }
+    }
+
+    // "Code & ads" card
+    if form.code_card.is_some() {
         let allow_outside_code = form.allow_outside_code.is_some();
         let head_code = match crate::content::seo::check_head_code(
             &form.head_code.unwrap_or_default(),
@@ -273,37 +309,10 @@ pub async fn update_general(
                 .into_response();
         }
         values.extend([
-            ("blog_name", blog_name),
-            (
-                "blog_description",
-                form.blog_description.unwrap_or_default().trim().to_string(),
-            ),
-            (
-                "publisher_name",
-                form.publisher_name.unwrap_or_default().trim().to_string(),
-            ),
-            ("publisher_type", publisher_type.to_string()),
-            ("news_site", form.news_site.is_some().to_string()),
-            (
-                "language",
-                form.language
-                    .as_deref()
-                    .and_then(Lang::parse)
-                    .unwrap_or_default()
-                    .code()
-                    .to_string(),
-            ),
-            ("site_icon", site_icon),
             ("head_code", head_code),
             ("allow_outside_code", allow_outside_code.to_string()),
             ("ads_txt", ads_txt),
         ]);
-        if let Some(zone) = form.timezone.as_deref() {
-            if zone.parse::<chrono_tz::Tz>().is_err() {
-                return settings_error(me.lang, "Choose a time zone from the list.");
-            }
-            values.push(("timezone", zone.to_string()));
-        }
     }
 
     // "Reading" card (always sends posts_per_page)

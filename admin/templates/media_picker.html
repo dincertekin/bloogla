@@ -1,13 +1,15 @@
 
-<form class="upload-inline" hx-post="/admin/media/picker{% if videos %}?videos=1{% endif %}" hx-encoding="multipart/form-data" hx-target="#picker-body">
-    {% if videos %}
-    <input type="file" name="files" multiple accept="video/mp4,video/webm" required
-        aria-label="{{ me.t("Videos to upload") }}" />
-    {% else %}
-    <input type="file" name="files" multiple accept="image/jpeg,image/png,image/gif,image/webp" required
-        aria-label="{{ me.t("Images to upload") }}" />
-    {% endif %}
-    <button type="submit" class="btn btn-secondary btn-sm">{{ me.t("Upload") }}</button>
+<!-- What you choose is uploaded right away. -->
+<form class="upload-inline" hx-post="/admin/media/picker{% if videos %}?videos=1{% endif %}" hx-encoding="multipart/form-data"
+    hx-trigger="change" hx-target="#picker-body">
+    <label class="btn btn-secondary btn-sm file-button">
+        {{ me.t("Upload") }}
+        {% if videos %}
+        <input type="file" name="files" multiple accept="video/mp4,video/webm" aria-label="{{ me.t("Videos to upload") }}" />
+        {% else %}
+        <input type="file" name="files" multiple accept="image/jpeg,image/png,image/gif,image/webp" aria-label="{{ me.t("Images to upload") }}" />
+        {% endif %}
+    </label>
 </form>
 
 {% if let Some(err) = error %}

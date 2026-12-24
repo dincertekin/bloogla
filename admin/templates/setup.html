@@ -7,6 +7,7 @@
     <meta name="robots" content="noindex" />
     <link rel="icon" href="/static/img/logo.svg" type="image/svg+xml">
     <title>{{ lang.t("Set up your site") }}</title>
+    <link rel="preload" href="/static/fonts/figtree-latin.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="/static/css/style.css" />
 </head>
 
@@ -17,8 +18,8 @@
         <!-- Which step we're on. Shown by setup.js; without JavaScript the
              whole form is one page. -->
         <ol class="setup-progress" hidden>
-            <li data-step-marker="1"><span><b>1</b><svg class="step-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span>{{ lang.t("Your site") }}</li>
-            <li data-step-marker="2"><span><b>2</b><svg class="step-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span>{{ lang.t("Your account") }}</li>
+            <li data-step-marker="1"><span><b>1</b>{% include "icons/check.svg" %}</span>{{ lang.t("Your site") }}</li>
+            <li data-step-marker="2"><span><b>2</b>{% include "icons/check.svg" %}</span>{{ lang.t("Your account") }}</li>
         </ol>
 
         <div class="card">
@@ -118,7 +119,7 @@
 
                     <div class="setup-buttons setup-buttons-final">
                         <button type="button" class="btn btn-secondary" data-back hidden>&larr; {{ lang.t("Back") }}</button>
-                        <button type="submit" class="btn btn-primary">{{ lang.t("Create My Site") }}</button>
+                        <button type="submit" class="btn btn-primary">{{ lang.t("Create my site") }}</button>
                     </div>
                 </section>
             </form>

@@ -254,7 +254,7 @@ pub struct CheckedBackup {
     pub newest_post: Option<(String, String)>,
 }
 
-/// The Restore card alone, swapped in after "Check backup" and "Cancel".
+/// The Restore card alone, swapped in after choosing a file and "Cancel".
 #[derive(Template)]
 #[template(path = "restore.html")]
 pub struct RestoreTemplate {

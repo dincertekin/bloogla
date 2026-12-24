@@ -30,7 +30,9 @@
     const suggestions = [...document.querySelectorAll("#menu-links option")];
 
     const save = () => {
-        textarea.value = [...rows.children]
+        // A link on its way out (see Remove below) no longer counts.
+        const kept = [...rows.children].filter((row) => !row.hasAttribute("data-leaving"));
+        textarea.value = kept
             .map((row) => {
                 // "|" separates the name from the address, so it can't be in the name.
                 const label = row.querySelector("[data-menu-label]").value.replace(/\|/g, "").trim();
@@ -49,6 +51,7 @@
         row.querySelector("[data-menu-label]").value = label;
         row.querySelector("[data-menu-url]").value = url;
         rows.appendChild(row);
+        empty.hidden = true;
         return row;
     };
 
@@ -63,7 +66,9 @@
     empty.hidden = rows.children.length > 0;
 
     document.getElementById("menu-add").addEventListener("click", () => {
-        addRow().querySelector("[data-menu-label]").focus();
+        const row = addRow();
+        openUp(row);
+        row.querySelector("[data-menu-label]").focus();
         save();
     });
 
@@ -77,35 +82,24 @@
         save();
     });
 
-    // Moving a link up or down slides the rows to their new places instead of
-    // jumping: note where each row is, move it, then animate from there.
-    const lessMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const glide = (move) => {
-        const all = [...rows.querySelectorAll(".menu-row")];
-        const before = new Map(all.map((row) => [row, row.getBoundingClientRect().top]));
-        move();
-        if (lessMotion.matches) return;
-        for (const row of all) {
-            const distance = before.get(row) - row.getBoundingClientRect().top;
-            if (!distance) continue;
-            row.animate([{ transform: `translateY(${distance}px)` }, { transform: "none" }], {
-                duration: 320,
-                easing: "cubic-bezier(0.16, 1, 0.3, 1)",
-            });
-        }
-    };
+    // Moving a link up or down: the rows glide to their new places.
+    const order = (move) => glide([...rows.children], move);
 
     rows.addEventListener("click", (event) => {
         const button = event.target.closest("button");
         if (!button) return;
         const row = button.closest(".menu-row");
         if (button.hasAttribute("data-menu-remove")) {
-            row.remove();
+            row.setAttribute("data-leaving", "");
+            closeUp(row, () => {
+                row.remove();
+                empty.hidden = rows.children.length > 0;
+            });
         } else if (button.dataset.menuMove === "-1" && row.previousElementSibling) {
-            glide(() => row.previousElementSibling.before(row));
+            order(() => row.previousElementSibling.before(row));
             button.focus();
         } else if (button.dataset.menuMove === "1" && row.nextElementSibling) {
-            glide(() => row.nextElementSibling.after(row));
+            order(() => row.nextElementSibling.after(row));
             button.focus();
         }
         save();

@@ -7,17 +7,15 @@
     <meta name="robots" content="noindex" />
     <link rel="icon" href="/favicon.ico">
     <title>{{ lang.t("Sign in") }}</title>
+    <link rel="preload" href="/static/fonts/figtree-latin.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="/static/css/style.css" />
 </head>
 
 <body data-show-password="{{ lang.t("Show password") }}" data-hide-password="{{ lang.t("Hide password") }}">
     <main class="container" style="max-width: 420px; margin-top: 8vh; padding: 0 1rem;">
         <a href="/" class="btn btn-ghost btn-sm" style="margin-bottom: 1.5rem">
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none"
-                stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="m15 18-6-6 6-6" />
-            </svg>
-            {{ lang.t("Back to Home") }}
+            {% include "icons/back.svg" %}
+            {{ lang.t("Back to home") }}
         </a>
 
         <div class="card">

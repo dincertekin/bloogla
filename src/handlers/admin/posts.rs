@@ -657,7 +657,7 @@ pub async fn move_to_trash(
     }
     // Swapped into the note above the list, beside the row closing up.
     Html(format!(
-        r#"<div id="trash-notice" class="trash-notice" role="status" hx-swap-oob="true"><span>{}</span><button type="button" class="btn btn-secondary btn-sm" hx-post="{}/{id}/restore?undo=1" hx-swap="none">{}</button></div>"#,
+        r#"<div id="trash-notice" class="trash-notice" role="status" hx-swap-oob="true"><span>{}</span><button type="button" class="btn btn-secondary btn-sm" hx-post="{}/{id}/restore?undo=1" hx-target="this" hx-swap="none">{}</button></div>"#,
         escape_html(&me.tv("“{title}” moved to the trash.", &post.title)),
         kind.admin_path(),
         me.t("Undo"),
@@ -667,7 +667,7 @@ pub async fn move_to_trash(
 
 #[derive(Deserialize)]
 pub struct RestoreQuery {
-    /// "Undo" right after moving it: show the list again with it back.
+    /// "Undo" right after moving it: the list shows it again.
     #[serde(default)]
     undo: Option<String>,
 }
@@ -681,7 +681,12 @@ pub async fn restore(
 ) -> Response {
     let status = trash_answer(posts::restore(&state.pool, &me, &[id]).await);
     if status == StatusCode::OK && query.undo.is_some() {
-        return ([("HX-Refresh", "true")], ()).into_response();
+        // The note goes, and the row opens up again (admin.js).
+        return (
+            [("HX-Trigger", "undone")],
+            Html(r#"<div id="trash-notice" class="trash-notice" role="status" hx-swap-oob="true"></div>"#),
+        )
+            .into_response();
     }
     status.into_response()
 }

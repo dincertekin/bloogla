@@ -7,12 +7,8 @@
         <p>{{ me.t("Everyone who can sign in and write on this site.") }}</p>
     </div>
     <button type="button" class="btn btn-primary" data-open-modal="user-modal">
-        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none"
-            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M5 12h14" />
-            <path d="M12 5v14" />
-        </svg>
-        {{ me.t("Add Person") }}
+        {% include "icons/plus.svg" %}
+        {{ me.t("Add person") }}
     </button>
 </div>
 
@@ -27,9 +23,7 @@
         <div class="modal-header">
             <h3 id="user-modal-title">{{ me.t("Add someone") }}</h3>
             <button type="button" class="btn btn-ghost btn-sm" data-modal-close aria-label="{{ me.t("Close") }}">
-                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none"
-                    stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-                    aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>
+                {% include "icons/close.svg" %}
             </button>
         </div>
     <form hx-post="/admin/users" hx-target="#user-form-status" hx-swap="innerHTML"
@@ -55,7 +49,7 @@
         </fieldset>
         <!-- Emptied each time the pop-up opens, so an earlier temporary password isn't shown again. -->
         <div id="user-form-status" data-clear-on-open></div>
-        <button type="submit" class="btn btn-primary">{{ me.t("Add Person") }}</button>
+        <button type="submit" class="btn btn-primary">{{ me.t("Add person") }}</button>
     </form>
     </div>
 </div>

@@ -1,9 +1,9 @@
 {% extends "layout.html" %}
-{% block title %}{{ me.t("Themes") }}{% endblock %}
+{% block title %}{{ me.t("Appearance") }}{% endblock %}
 {% block content %}
 <div class="page-header">
     <div>
-        <h1>{{ me.t("Themes") }}</h1>
+        <h1>{{ me.t("Appearance") }}</h1>
         <p>{{ me.t("Choose how your site looks to visitors.") }}</p>
     </div>
 </div>
@@ -47,7 +47,7 @@
                 {% else if theme.error.is_none() %}
                 <form method="POST" action="/admin/themes/activate">
                     <input type="hidden" name="theme" value="{{ theme.id }}" />
-                    <button type="submit" class="btn btn-primary btn-sm">{{ me.t("Activate") }}</button>
+                    <button type="submit" class="btn btn-secondary btn-sm">{{ me.t("Activate") }}</button>
                 </form>
                 {% endif %}
                 {% if theme.error.is_none() && !theme.meta.options.is_empty() %}

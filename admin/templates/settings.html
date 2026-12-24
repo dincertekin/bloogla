@@ -17,12 +17,13 @@
     <a href="#backup" role="tab" data-tab="backup">{{ me.t("Backup") }}</a>
     <a href="#import-export" role="tab" data-tab="import-export">{{ me.t("Import & export") }}</a>
     <a href="#redirects" role="tab" data-tab="redirects">{{ me.t("Redirects") }}</a>
+    <a href="#code" role="tab" data-tab="code">{{ me.t("Code & ads") }}</a>
     <a href="#updates" role="tab" data-tab="updates">{{ me.t("Updates") }}</a>
 </nav>
 
 <div data-tab-panel="site">
 <form hx-post="/admin/settings/general" hx-target="find .form-status" hx-swap="innerHTML">
-    <section class="card">
+    <section class="card form-grid">
         <h2 class="section-title">{{ me.t("Site") }}</h2>
 
         <div class="form-group">
@@ -30,7 +31,7 @@
             <input type="text" id="blog_name" name="blog_name" value="{{ blog_name }}" class="form-control" required />
         </div>
 
-        <div class="form-group" style="max-width: 320px">
+        <div class="form-group">
             <label for="site_language">{{ me.t("Site language") }}</label>
             <select id="site_language" name="language" class="form-control">
                 {% for lang in languages %}
@@ -40,7 +41,7 @@
             <span class="form-hint">{{ me.t("For your site, emails, and anyone who hasn't picked their own.") }}</span>
         </div>
 
-        <div class="form-group" style="max-width: 320px">
+        <div class="form-group">
             <label for="timezone">{{ me.t("Time zone") }}</label>
             <select id="timezone" name="timezone" class="form-control">
                 {% for zone in timezones %}
@@ -59,7 +60,7 @@
         </div>
 
         <div class="form-row">
-            <div class="form-group" style="flex-grow: 2">
+            <div class="form-group">
                 <label for="publisher_name">{{ me.t("Author name") }}</label>
                 <input type="text" id="publisher_name" name="publisher_name" class="form-control"
                     value="{{ publisher_name }}" placeholder="{{ blog_name }}" />
@@ -86,13 +87,7 @@
             <div style="display: flex; align-items: center; gap: 0.75rem">
                 <img id="icon-preview" src="{{ site_icon }}" alt="" class="thumb" {% if site_icon.is_empty() %}hidden{% endif %} />
                 <div id="icon-empty" class="thumb" {% if !site_icon.is_empty() %}hidden{% endif %}>
-                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none"
-                        stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-                        aria-hidden="true">
-                        <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
-                        <circle cx="9" cy="9" r="2" />
-                        <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
-                    </svg>
+                    {% include "icons/image.svg" %}
                 </div>
                 <button type="button" class="btn btn-secondary btn-sm" id="icon-choose">{{ me.t("Choose") }}</button>
                 <button type="button" class="btn btn-ghost btn-sm" id="icon-remove" {% if site_icon.is_empty() %}hidden{% endif %}>{{ me.t("Remove") }}</button>
@@ -101,52 +96,38 @@
             <span class="form-hint">{{ me.t("Shown in browser tabs and bookmarks. A square image works best. Without one, Bloogla's logo is shown.") }}</span>
         </div>
 
-        <div class="form-group">
-            <label for="head_code">{{ me.t("Code for every page") }}</label>
-            <textarea id="head_code" name="head_code" rows="4" class="form-control code-field" spellcheck="false"
-                placeholder='&lt;meta name="google-site-verification" content="…"&gt;'>{{ head_code }}</textarea>
-            <span class="form-hint">{{ me.t("Paste the tags a service gives you, such as a verification tag for Google Search Console, Bing or Mastodon. They're added to every page of your site.") }}</span>
+        <div class="form-end">
+            <button type="submit" class="btn btn-primary">{{ me.t("Save changes") }}</button>
+            <div class="form-status"></div>
         </div>
-
-        <label class="check-row" style="margin-bottom: 1.25rem">
-            <input type="checkbox" name="allow_outside_code" value="1" {% if allow_outside_code %}checked{% endif %} />
-            <span>
-                {{ me.t("Allow code that loads from other sites") }}
-                <small>{{ me.t("Needed for Google Analytics, AdSense and similar services. They load from other companies' servers, may set cookies and make pages slower. In many countries you then need your visitors' consent (GDPR in the EU, KVKK in Türkiye).") }}</small>
-            </span>
-        </label>
-
-        <div class="form-group">
-            <label for="ads_txt">ads.txt</label>
-            <textarea id="ads_txt" name="ads_txt" rows="3" class="form-control code-field" spellcheck="false"
-                placeholder="google.com, pub-0000000000000000, DIRECT, f08c47fec0942fa0">{{ ads_txt }}</textarea>
-            <span class="form-hint">{{ me.t("Ad networks such as AdSense ask for this file. Paste the lines they give you; it's shown at /ads.txt.") }}</span>
-        </div>
-
-        <div class="form-status"></div>
-        <button type="submit" class="btn btn-primary">{{ me.t("Save Changes") }}</button>
     </section>
 </form>
 </div>
 
 <div data-tab-panel="reading">
 <form hx-post="/admin/settings/general" hx-target="find .form-status" hx-swap="innerHTML">
-    <section class="card">
+    <section class="card form-grid">
         <h2 class="section-title">{{ me.t("Reading") }}</h2>
 
         <div class="form-group">
             <label for="home_page">{{ me.t("Home page") }}</label>
-            <span class="form-hint">{{ me.t("What visitors see first at your site's address.") }}</span>
-            <select id="home_page" name="home_page" class="form-control" style="max-width: 320px">
+            <select id="home_page" name="home_page" class="form-control">
                 <option value="">{{ me.t("Your latest posts") }}</option>
                 {% for (id, title) in pages %}
                 <option value="{{ id }}" {% if self.is_home_page(id) %}selected{% endif %}>{{ title }}</option>
                 {% endfor %}
             </select>
+            <span class="form-hint">{{ me.t("What visitors see first at your site's address.") }}</span>
             <span id="home-page-note" data-live class="form-hint">{% if home_page != 0 %}{{ me.t("Your posts are at /blog. Add a link to it in the menu below so visitors can find them.") }}{% endif %}</span>
         </div>
 
         <div class="form-group">
+            <label for="posts_per_page">{{ me.t("Posts per page") }}</label>
+            <input type="number" id="posts_per_page" name="posts_per_page" min="1" max="100"
+                class="form-control" value="{{ posts_per_page }}" />
+        </div>
+
+        <div class="form-group wide">
             <label for="nav_menu">{{ me.t("Menu") }}</label>
             <span class="form-hint">{{ me.t("The links at the top of your site. Pick one of your pages, categories or tags, or paste any web address.") }}</span>
             <!-- The menu editor (admin/static/js/settings.js) fills this in. Without
@@ -171,30 +152,22 @@
                         placeholder="{{ me.t("Page or address") }}" aria-label="{{ me.t("Page or address") }}" />
                     <span class="menu-row-buttons">
                         <button type="button" class="btn btn-ghost btn-sm" data-menu-move="-1" aria-label="{{ me.t("Move up") }}" title="{{ me.t("Move up") }}">
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg>
+                            {% include "icons/up.svg" %}
                         </button>
                         <button type="button" class="btn btn-ghost btn-sm" data-menu-move="1" aria-label="{{ me.t("Move down") }}" title="{{ me.t("Move down") }}">
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                            {% include "icons/down.svg" %}
                         </button>
                         <button type="button" class="btn btn-ghost btn-sm" data-menu-remove aria-label="{{ me.t("Remove") }}" title="{{ me.t("Remove") }}">
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                            {% include "icons/close.svg" %}
                         </button>
                     </span>
                 </li>
             </template>
         </div>
 
-        <div class="form-row">
-            <div class="form-group" style="flex: 0 1 160px">
-                <label for="posts_per_page">{{ me.t("Posts per page") }}</label>
-                <input type="number" id="posts_per_page" name="posts_per_page" min="1" max="100"
-                    class="form-control" value="{{ posts_per_page }}" />
-            </div>
-        </div>
-
         <div class="form-group">
             <label for="comments">{{ me.t("Comments") }}</label>
-            <select id="comments" name="comments" class="form-control" style="max-width: 320px">
+            <select id="comments" name="comments" class="form-control">
                 <option value="moderated" {% if comments == "moderated" %}selected{% endif %}>{{ me.t("On, approve each one first") }}</option>
                 <option value="open" {% if comments == "open" %}selected{% endif %}>{{ me.t("On, publish right away") }}</option>
                 <option value="off" {% if comments == "off" %}selected{% endif %}>{{ me.t("Off") }}</option>
@@ -210,15 +183,17 @@
             </span>
         </label>
 
-        <div class="form-status"></div>
-        <button type="submit" class="btn btn-primary">{{ me.t("Save Changes") }}</button>
+        <div class="form-end">
+            <button type="submit" class="btn btn-primary">{{ me.t("Save changes") }}</button>
+            <div class="form-status"></div>
+        </div>
     </section>
 </form>
 </div>
 
 <div data-tab-panel="email">
 <form hx-post="/admin/settings/email" hx-target="find .form-status" hx-swap="innerHTML">
-    <section class="card">
+    <section class="card form-grid">
         <h2 class="section-title">{{ me.t("Email") }}</h2>
         <p class="form-hint" style="margin-bottom: 1.25rem">
             {{ me.t("Lets your site send emails: comment notifications and “forgot password” links. It sends them from an email account you already have.") }}
@@ -227,7 +202,7 @@
         <!-- Choosing a provider fills in the mail server details (settings.js). -->
         <div class="form-group" id="provider-group" hidden>
             <label for="smtp_provider">{{ me.t("Your email provider") }}</label>
-            <select id="smtp_provider" class="form-control" style="max-width: 360px">
+            <select id="smtp_provider" class="form-control">
                 <option value="">{{ me.t("Choose…") }}</option>
                 <option value="gmail" data-host="smtp.gmail.com" data-port="587" data-security="starttls" data-hint="app-password">Gmail / Google Workspace</option>
                 <option value="icloud" data-host="smtp.mail.me.com" data-port="587" data-security="starttls" data-hint="app-password">iCloud Mail</option>
@@ -245,7 +220,7 @@
         <div class="form-group" data-server-field>
             <label for="smtp_host">{{ me.t("Mail server") }}</label>
             <input type="text" id="smtp_host" name="smtp_host" class="form-control" value="{{ email.host }}"
-                placeholder="smtp.example.com" autocomplete="off" style="max-width: 360px" />
+                placeholder="smtp.example.com" autocomplete="off" />
         </div>
 
         <details class="advanced-fields" data-server-field>
@@ -285,7 +260,7 @@
         <div class="form-group">
             <label for="smtp_from">{{ me.t("Send emails from") }}</label>
             <input type="email" id="smtp_from" name="smtp_from" class="form-control" value="{{ email.from }}"
-                placeholder="hello@example.com" style="max-width: 360px" />
+                placeholder="hello@example.com" />
         </div>
 
         <label class="check-row" style="margin-bottom: 1.25rem">
@@ -293,17 +268,18 @@
             <span>{{ me.t("Email admins and editors when a comment is waiting") }}</span>
         </label>
 
-        <div class="form-status"></div>
-        <div class="button-row" style="max-width: 360px">
-            <button type="submit" class="btn btn-primary">{{ me.t("Save Changes") }}</button>
+        <div class="form-end">
+            <button type="submit" class="btn btn-primary">{{ me.t("Save changes") }}</button>
             <button type="button" class="btn btn-secondary" hx-post="/admin/settings/email/test"
-                hx-target="closest form .form-status" hx-swap="innerHTML">{{ me.t("Send Test Email") }}</button>
+                hx-target="closest form .form-status" hx-swap="innerHTML">{{ me.t("Send test email") }}</button>
+            <div class="form-status"></div>
         </div>
     </section>
 </form>
 </div>
 
 <div data-tab-panel="subscribers">
+<div class="card-columns">
 <form hx-post="/admin/settings/subscribers" hx-target="find .form-status" hx-swap="innerHTML">
 <section class="card">
     <h2 class="section-title">{{ me.t("Subscribers") }}</h2>
@@ -320,27 +296,28 @@
             <small>{{ me.t("Some email providers send only a few hundred emails a day. Ask yours if you expect many subscribers.") }}</small>
         </span>
     </label>
-    <div class="form-status"></div>
-    <button type="submit" class="btn btn-primary">{{ me.t("Save Changes") }}</button>
+    <div class="form-end">
+        <button type="submit" class="btn btn-primary">{{ me.t("Save changes") }}</button>
+        <div class="form-status"></div>
+    </div>
 </section>
 </form>
 
 <section class="card">
     <h2 class="section-title">{{ me.t("Your list") }}</h2>
-    <form hx-post="/admin/subscribers/import" hx-encoding="multipart/form-data" hx-target="find .form-status" hx-swap="innerHTML">
-        <div class="form-group">
-            <label for="subscribers-file">{{ me.t("Add subscribers from a file (.csv or .txt)") }}</label>
-            <input type="file" id="subscribers-file" name="file" class="form-control" style="max-width: 26rem"
-                accept=".csv,.txt,text/csv,text/plain" required />
-            <span class="form-hint">{{ me.t("Works with files from Mailchimp, Substack, Ghost or a spreadsheet. Add only people who agreed to get your emails, and leave out anyone who unsubscribed. They aren't asked to confirm again.") }}</span>
-        </div>
-        <div class="form-status"></div>
-        <div class="button-row">
-            <button type="submit" class="btn btn-secondary">{{ me.t("Add from file") }}</button>
+    <form hx-post="/admin/subscribers/import" hx-encoding="multipart/form-data" hx-trigger="change" hx-target="find .form-status" hx-swap="innerHTML">
+        <p class="form-hint" style="margin-bottom: 1.25rem">{{ me.t("Works with .csv and .txt files from Mailchimp, Substack, Ghost or a spreadsheet. Add only people who agreed to get your emails, and leave out anyone who unsubscribed. They aren't asked to confirm again.") }}</p>
+        <div class="form-end">
+            <label class="btn btn-secondary file-button">
+                {{ me.t("Add from file") }}
+                <input type="file" id="subscribers-file" name="file" accept=".csv,.txt,text/csv,text/plain" />
+            </label>
             <a href="/admin/subscribers.csv" class="btn btn-ghost" download>{{ me.t("Download the list") }}</a>
+            <div class="form-status"></div>
         </div>
     </form>
 </section>
+</div>
 
 {% if subscribers.is_cut() %}
 <p class="form-hint" style="margin-bottom: 0.75rem">{{ me.tv2("Showing the newest {shown} of {total} subscribers. Download the list to see everyone.", subscribers.rows.len(), subscribers.total) }}</p>
@@ -367,6 +344,7 @@
 </div>
 
 <div data-tab-panel="backup">
+<div class="card-columns backup-cards">
 <section class="card">
     <h2 class="section-title">{{ me.t("Backup") }}</h2>
     <p class="form-hint" style="margin-bottom: 1.25rem">
@@ -385,13 +363,15 @@
                 <small>{{ me.t("The last 7 copies are kept in the data/backups folder. They don't include images.") }}</small>
             </span>
         </label>
-        <div class="form-status"></div>
-        <button type="submit" class="btn btn-primary">{{ me.t("Save Changes") }}</button>
+        <div class="form-end">
+            <button type="submit" class="btn btn-primary">{{ me.t("Save changes") }}</button>
+            <div class="form-status"></div>
+        </div>
     </form>
 </section>
 
 <form hx-post="/admin/settings/storage" hx-target="find .form-status" hx-swap="innerHTML">
-<section class="card" style="margin-top: 1.5rem">
+<section class="card">
     <h2 class="section-title">{{ me.t("Copy backups to storage") }}</h2>
     <p class="form-hint" style="margin-bottom: 1.25rem">
         {{ me.t("Backups on this server are lost if the server is. Bloogla can send a backup of the whole site to storage you rent elsewhere (Backblaze B2, Cloudflare R2, Amazon S3 or any S3-compatible service) every day. The last 7 days are kept there.") }}
@@ -412,7 +392,7 @@
     <div class="form-group">
         <label for="storage_endpoint">{{ me.t("Storage address") }}</label>
         <input type="url" id="storage_endpoint" name="storage_endpoint" class="form-control" value="{{ storage.endpoint }}"
-            placeholder="https://s3.eu-central-003.backblazeb2.com" autocomplete="off" style="max-width: 480px" />
+            placeholder="https://s3.eu-central-003.backblazeb2.com" autocomplete="off" />
         <span class="form-hint">{{ me.t("Your provider shows it as the S3 endpoint.") }}</span>
     </div>
     <div class="form-row">
@@ -443,18 +423,22 @@
         </div>
     </div>
     <p class="form-hint" style="margin-bottom: 1.25rem">
-        {{ me.t("To restore, download a backup from your storage's website and choose it under Restore below.") }}
+        {{ me.t("To restore, download a backup from your storage's website and choose it under Restore.") }}
     </p>
-    <div class="form-status"></div>
-    <button type="submit" class="btn btn-primary">{{ me.t("Save Changes") }}</button>
+    <div class="form-end">
+        <button type="submit" class="btn btn-primary">{{ me.t("Save changes") }}</button>
+        <div class="form-status"></div>
+    </div>
 </section>
 </form>
 {% include "restore.html" %}
 </div>
+</div>
 
 <div data-tab-panel="import-export">
+<div class="card-columns">
 {% include "import.html" %}
-<section class="card" style="margin-top: 1.5rem">
+<section class="card">
     <h2 class="section-title">{{ me.t("Export") }}</h2>
     <p class="form-hint" style="margin-bottom: 1.25rem">
         {{ me.t("Take your posts and pages with you, drafts included. This is for moving to another blog tool; to keep a copy of everything, use Backup.") }}
@@ -473,8 +457,10 @@
     </div>
 </section>
 </div>
+</div>
 
 <div data-tab-panel="redirects">
+<div class="split">
 <section class="card">
     <h2 class="section-title">{{ me.t("Redirects") }}</h2>
     <p class="form-hint" style="margin-bottom: 1.25rem">
@@ -494,16 +480,55 @@
                 maxlength="500" autocomplete="off" />
             <span class="form-hint">{{ me.t("An address on this site, or a whole link to another site.") }}</span>
         </div>
-        <button type="submit" class="btn btn-primary">{{ me.t("Add Redirect") }}</button>
+        <button type="submit" class="btn btn-primary">{{ me.t("Add redirect") }}</button>
     </form>
 </section>
 
+<div>
 <div id="redirect-list" class="item-list" data-empty-text="{{ me.t("No redirects yet.") }}" {% if redirects.is_empty() %}hidden{% endif %}>
     {% for row in redirects %}
     {% include "redirect_item.html" %}
     {% endfor %}
 </div>
 <p class="empty-state" data-empty-for="redirect-list" {% if !redirects.is_empty() %}hidden{% endif %}>{{ me.t("No redirects yet.") }}</p>
+</div>
+</div>
+</div>
+
+<div data-tab-panel="code">
+<form hx-post="/admin/settings/general" hx-target="find .form-status" hx-swap="innerHTML">
+    <section class="card form-grid">
+        <h2 class="section-title">{{ me.t("Code & ads") }}</h2>
+        <input type="hidden" name="code_card" value="1" />
+
+        <div class="form-group wide">
+            <label for="head_code">{{ me.t("Code for every page") }}</label>
+            <textarea id="head_code" name="head_code" rows="4" class="form-control code-field" spellcheck="false"
+                placeholder='&lt;meta name="google-site-verification" content="…"&gt;'>{{ head_code }}</textarea>
+            <span class="form-hint">{{ me.t("Paste the tags a service gives you, such as a verification tag for Google Search Console, Bing or Mastodon. They're added to every page of your site.") }}</span>
+        </div>
+
+        <label class="check-row" style="margin-bottom: 1.25rem">
+            <input type="checkbox" name="allow_outside_code" value="1" {% if allow_outside_code %}checked{% endif %} />
+            <span>
+                {{ me.t("Allow code that loads from other sites") }}
+                <small>{{ me.t("Needed for Google Analytics, AdSense and similar services. They load from other companies' servers, may set cookies and make pages slower. In many countries you then need your visitors' consent (GDPR in the EU, KVKK in Türkiye).") }}</small>
+            </span>
+        </label>
+
+        <div class="form-group wide">
+            <label for="ads_txt">ads.txt</label>
+            <textarea id="ads_txt" name="ads_txt" rows="3" class="form-control code-field" spellcheck="false"
+                placeholder="google.com, pub-0000000000000000, DIRECT, f08c47fec0942fa0">{{ ads_txt }}</textarea>
+            <span class="form-hint">{{ me.t("Ad networks such as AdSense ask for this file. Paste the lines they give you; it's shown at /ads.txt.") }}</span>
+        </div>
+
+        <div class="form-end">
+            <button type="submit" class="btn btn-primary">{{ me.t("Save changes") }}</button>
+            <div class="form-status"></div>
+        </div>
+    </section>
+</form>
 </div>
 
 <div data-tab-panel="updates">
@@ -533,8 +558,10 @@
             </span>
         </label>
         {% endif %}
-        <div class="form-status"></div>
-        <button type="submit" class="btn btn-primary">{{ me.t("Save Changes") }}</button>
+        <div class="form-end">
+            <button type="submit" class="btn btn-primary">{{ me.t("Save changes") }}</button>
+            <div class="form-status"></div>
+        </div>
     </form>
 </section>
 </div>

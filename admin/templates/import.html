@@ -143,13 +143,11 @@
     <p class="form-hint" style="margin-bottom: 1.25rem">
         {{ me.t("Bring your posts, pages, tags, comments and images from WordPress. In WordPress, go to Tools → Export, choose “All content” and download the file. You'll see what's in it before anything changes.") }}
     </p>
-    <form hx-post="/admin/import/check" hx-encoding="multipart/form-data" hx-target="#import" hx-swap="outerHTML">
-        <div class="form-group" style="max-width: 26rem">
-            <label for="import-file">{{ me.t("WordPress export file (.xml)") }}</label>
-            <input type="file" id="import-file" name="file" class="form-control" accept=".xml,text/xml,application/xml"
-                required />
-        </div>
-        <button type="submit" class="btn btn-primary">{{ me.t("Check file") }}</button>
+    <form hx-post="/admin/import/check" hx-encoding="multipart/form-data" hx-trigger="change" hx-target="#import" hx-swap="outerHTML">
+        <label class="btn btn-primary file-button">
+            {{ me.t("Choose WordPress file") }}
+            <input type="file" id="import-file" name="file" accept=".xml,text/xml,application/xml" />
+        </label>
     </form>
     {% endif %}
 </section>

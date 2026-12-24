@@ -3,10 +3,7 @@
 {% block content %}
 {% if other_themes %}
 <a href="/admin/themes" class="back-link">
-    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-        stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="m15 18-6-6 6-6" />
-    </svg>
+    {% include "icons/back.svg" %}
     {{ me.t("All themes") }}
 </a>
 {% endif %}
@@ -16,12 +13,12 @@
         <h1>{{ me.t("Appearance") }}</h1>
         <p>{{ me.t("How your site looks. Changes show on your site as soon as you save.") }}</p>
     </div>
-    <a href="/" class="btn btn-secondary" target="_blank">{{ me.t("View Site") }}</a>
+    <a href="/" class="btn btn-secondary" target="_blank">{{ me.t("View site") }}</a>
 </div>
 
 <!-- Saving swaps in the form from the page the server answers with (htmx,
      hx-select), so messages and field errors show without a reload. -->
-<form method="POST" action="/admin/themes/{{ theme.id }}/options" class="card" id="theme-options-form"
+<form method="POST" action="/admin/themes/{{ theme.id }}/options" class="card form-grid" id="theme-options-form"
     hx-post="/admin/themes/{{ theme.id }}/options" hx-target="this" hx-select="#theme-options-form" hx-swap="outerHTML">
     {% if let Some((kind, text)) = message %}
     <div class="alert alert-{{ kind }}">{{ text }}</div>
@@ -80,7 +77,7 @@
     {% endfor %}
 
     {% if !fields.is_empty() %}
-    <button type="submit" class="btn btn-primary">{{ me.t("Save Changes") }}</button>
+    <button type="submit" class="btn btn-primary">{{ me.t("Save changes") }}</button>
     {% endif %}
 </form>
 {% endblock %}

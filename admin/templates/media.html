@@ -16,17 +16,16 @@
     {% endif %}
 
     <form action="/admin/media" method="POST" enctype="multipart/form-data" hx-post="/admin/media"
-        hx-encoding="multipart/form-data" hx-target="#media-page" hx-select="#media-page" hx-swap="outerHTML">
-        <div class="form-group">
-            <label for="files">{{ me.t("Upload images or videos") }}</label>
-            <input type="file" id="files" name="files" class="form-control" multiple
-                accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm" required />
-            <span class="form-hint">
+        hx-encoding="multipart/form-data" hx-trigger="change" hx-target="#media-page" hx-select="#media-page" hx-swap="outerHTML">
+            <label class="btn btn-primary file-button">
+                {{ me.t("Upload images or videos") }}
+                <input type="file" id="files" name="files" multiple
+                    accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm" />
+            </label>
+            <p class="form-hint" style="margin-top: 0.75rem">
                 {{ me.t("Images: JPEG, PNG, GIF or WebP, up to 20 MB. Large photos are resized and their location data is removed.") }}
                 {{ me.t("Videos: MP4 or WebM, up to 100 MB, kept as they are without their location data. Big videos make your backups bigger and use your server's traffic, so put long ones on YouTube or Vimeo.") }}
-            </span>
-        </div>
-        <button type="submit" class="btn btn-primary">{{ me.t("Upload") }}</button>
+            </p>
     </form>
 </section>
 
@@ -72,13 +71,7 @@
                 data-confirm-title="{{ me.t("Delete this image?") }}"
                 data-confirm-text="{{ me.t("Posts that use it will show a broken image.") }}"
                 {% endif %}>
-                <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none"
-                    stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-                    aria-hidden="true">
-                    <path d="M3 6h18" />
-                    <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
-                    <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
-                </svg>
+                {% include "icons/trash.svg" %}
             </button>
             {% endif %}
         </div>

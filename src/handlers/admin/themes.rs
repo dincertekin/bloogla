@@ -44,11 +44,13 @@ async fn page_with(
     message: Option<(&'static str, String)>,
 ) -> ThemesTemplate {
     let site = settings::load(&state.pool).await;
-    let themes = state
+    let mut themes = state
         .themes
         .read()
         .map(|themes| themes.list())
         .unwrap_or_default();
+    // The theme in use comes first; the others keep their order.
+    themes.sort_by_key(|theme| theme.id != site.active_theme);
     ThemesTemplate {
         blog_name: site.blog_name.clone(),
         me,

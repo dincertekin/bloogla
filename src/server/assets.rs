@@ -22,11 +22,18 @@ pub async fn serve_static(Path(path): Path<String>, headers: HeaderMap) -> Respo
         "\"{}\"",
         crate::app::security::to_hex(&file.metadata.sha256_hash()[..8])
     );
+    // File names don't change between versions, so browsers must check for a
+    // newer copy each time (a quick 304 when nothing changed). Fonts are kept
+    // for a year, so text never flickers while one is checked: a new version
+    // of a font needs a new file name.
+    let keep = if path.starts_with("fonts/") {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    };
     let cache_headers = [
         (header::ETAG, etag.clone()),
-        // File names don't change between versions, so browsers must check
-        // for a newer copy each time (a quick 304 when nothing changed).
-        (header::CACHE_CONTROL, "no-cache".to_string()),
+        (header::CACHE_CONTROL, keep.to_string()),
     ];
 
     if headers

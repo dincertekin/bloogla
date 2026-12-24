@@ -501,3 +501,13 @@ async fn folio_tiles_show_text_escaped_once() {
     );
     assert!(!home.contains("<b>bold</b>"), "tags are stripped");
 }
+
+#[tokio::test]
+async fn the_theme_in_use_is_listed_first() {
+    let mut site = TestSite::with_owner().await;
+    site.post("/admin/themes/activate", &[("theme", "story")])
+        .await;
+    let page = site.get("/admin/themes").await.body;
+    let first = page.find(r#"id="theme-"#).unwrap();
+    assert!(page[first..].starts_with(r#"id="theme-story""#));
+}

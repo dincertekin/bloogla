@@ -8,6 +8,7 @@
     </div>
 </div>
 
+<div class="split">
 <section class="card">
     <form hx-post="/admin/categories/new" hx-target="#category-list" hx-swap="afterbegin"
         data-reset-on-success data-clear-on-success="#category-form-alert">
@@ -26,6 +27,7 @@
     </form>
 </section>
 
+<div>
 <div id="category-list" class="item-list" data-empty-text="{{ me.t("No categories yet.") }}" {% if categories.is_empty() %}hidden{% endif %}>
     {% for row in categories %}
     {% include "category_item.html" %}
@@ -33,4 +35,6 @@
 </div>
 
 <p class="empty-state" data-empty-for="category-list" {% if !categories.is_empty() %}hidden{% endif %}>{{ me.t("No categories yet.") }}</p>
+</div>
+</div>
 {% endblock %}

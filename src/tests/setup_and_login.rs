@@ -262,3 +262,16 @@ async fn moving_from_another_site_lands_on_import() {
     let done = site.post("/setup", &fields(ADMIN_PASSWORD)).await;
     assert_eq!(done.location(), "/admin/settings#import-export");
 }
+
+#[tokio::test]
+async fn the_admins_font_comes_from_bloogla_and_is_kept() {
+    let mut site = TestSite::with_owner().await;
+    let font = "/static/fonts/figtree-latin.woff2";
+    assert!(site.get("/admin").await.body.contains(font));
+    let file = site.get(font).await;
+    assert_eq!(file.status, StatusCode::OK);
+    assert!(file.header("cache-control").contains("immutable"));
+    // Everything else is checked again each time, so updates show at once.
+    let styles = site.get("/static/css/style.css").await;
+    assert_eq!(styles.header("cache-control"), "no-cache");
+}

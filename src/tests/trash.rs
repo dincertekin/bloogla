@@ -59,7 +59,7 @@ async fn a_trashed_post_leaves_the_site_and_can_come_back() {
     let undo = site
         .post(&format!("/admin/posts/{id}/restore?undo=1"), &[])
         .await;
-    assert_eq!(undo.header("hx-refresh"), "true");
+    assert_eq!(undo.header("hx-trigger"), "undone");
     site.new_visitor();
     assert_eq!(site.get(&address).await.status, StatusCode::OK);
 }

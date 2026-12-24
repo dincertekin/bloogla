@@ -10,8 +10,10 @@
             <form hx-post="/admin/categories/{{ row.category.id }}" hx-target="find .form-status" hx-swap="innerHTML">
                 <textarea name="description" class="form-control" rows="2" maxlength="300"
                     aria-label="{{ me.tv("Description of {name}", row.category.name) }}">{{ row.category.description }}</textarea>
-                <div class="form-status"></div>
-                <button type="submit" class="btn btn-secondary btn-sm">{{ me.t("Save") }}</button>
+                <div class="form-end">
+                    <button type="submit" class="btn btn-secondary btn-sm">{{ me.t("Save") }}</button>
+                    <div class="form-status"></div>
+                </div>
             </form>
         </details>
     </div>

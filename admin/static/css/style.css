@@ -2,6 +2,24 @@
    1. VARIABLES & RESET
    ============================================================ */
 
+/* The admin's font, the same on every computer. Letters it doesn't have (Greek,
+   Arabic...) use the computer's own font. */
+@font-face {
+    font-family: Figtree;
+    font-weight: 300 900;
+    font-display: swap;
+    src: url("/static/fonts/figtree-latin-ext.woff2") format("woff2");
+    unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+    font-family: Figtree;
+    font-weight: 300 900;
+    font-display: swap;
+    src: url("/static/fonts/figtree-latin.woff2") format("woff2");
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 :root {
     --bg-main: #fafafa;
     --bg-card: #ffffff;
@@ -40,8 +58,8 @@
     --blue-bg: #eff6ff;
     --blue-text: #1e40af;
     --blue-border: #bfdbfe;
-    --font-apple:
-        -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu,
+    --font:
+        Figtree, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu,
         Cantarell, sans-serif;
     --shadow-card:
         0 1px 3px 0 rgba(0, 0, 0, 0.05), 0 1px 2px 0 rgba(0, 0, 0, 0.03);
@@ -143,7 +161,7 @@
 body {
     background-color: var(--bg-main);
     color: var(--text-primary);
-    font-family: var(--font-apple);
+    font-family: var(--font);
     line-height: 1.6;
     -webkit-font-smoothing: antialiased;
 }
@@ -164,7 +182,10 @@ body {
     border: 1px solid transparent;
     cursor: pointer;
     text-decoration: none;
-    transition: all 0.15s ease;
+    /* The label's own color (text-fill) goes and comes back softly around the
+       spinner and the check (see MOTION). */
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease,
+        -webkit-text-fill-color 0.12s ease;
     font-family: inherit;
     line-height: 1.2;
 }
@@ -268,7 +289,7 @@ fieldset.form-group legend {
 select.form-control {
     appearance: none;
     padding-right: 2.5rem;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236b7280' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236b7280' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 9S13.581 15 12 15 6 9 6 9'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
     background-position: right 0.85rem center;
     background-size: 16px;
@@ -306,15 +327,12 @@ select.form-control {
     background: var(--chip-bg);
 }
 
-.scheme-switch svg {
+.scheme-switch span {
     display: none;
-    width: 18px;
-    height: 18px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 2;
-    stroke-linecap: round;
-    stroke-linejoin: round;
+}
+
+.scheme-switch .icon {
+    display: block;
 }
 
 .scheme-switch[data-state=""] .icon-device,
@@ -371,16 +389,6 @@ select.form-control {
     outline-offset: 1px;
 }
 
-.password-eye svg {
-    width: 18px;
-    height: 18px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 2;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-}
-
 /* Edge and old Internet Explorer add their own eye, but only sometimes:
    hidden, so there's always exactly one. */
 input::-ms-reveal,
@@ -434,25 +442,39 @@ input::-ms-clear {
 }
 
 .alert-success {
-    --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");
+    --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 14L8.5 17.5L19 6.5'/%3E%3C/svg%3E");
     --icon-color: var(--success-icon);
 }
 
 .alert-error {
-    --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7.5v5.5'/%3E%3Cpath d='M12 16.5h.01'/%3E%3C/svg%3E");
+    --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 8v4'/%3E%3Cpath d='M12 16h.01'/%3E%3C/svg%3E");
     --icon-color: var(--danger-hover);
 }
 
 .alert-info {
-    --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 11v5.5'/%3E%3Cpath d='M12 7.5h.01'/%3E%3C/svg%3E");
+    --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 16v-4'/%3E%3Cpath d='M12 8h.01'/%3E%3C/svg%3E");
     --icon-color: var(--text-secondary);
+}
+
+/* The end of a form: its buttons, and beside them what happened, so a
+   message never moves the button that was just clicked. */
+.form-end {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.form-end .form-status:not(:empty) {
+    flex: 1 1 14rem;
+    padding-left: 0.5rem;
 }
 
 /* A form's result: a quiet line with its icon, right where you clicked. */
 .form-status .alert,
 #save-status .alert {
     padding: 0.35rem 0 0.35rem 1.6rem;
-    margin-bottom: 0.75rem;
+    margin-bottom: 0;
     background: none;
     border: 0;
     border-radius: 0;
@@ -480,7 +502,6 @@ input::-ms-clear {
     width: 100%;
     height: 100%;
     background: var(--overlay);
-    backdrop-filter: blur(4px);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -510,8 +531,9 @@ input::-ms-clear {
     max-width: 600px;
     width: 90%;
     box-shadow: var(--shadow-modal);
-    /* Opening, the card rises and settles; closing, it drops back quickly. */
-    transform: translateY(12px) scale(0.98);
+    /* Opening, the card rises and settles; closing, it drops back quickly.
+       Moved, not scaled, so the text stays sharp. */
+    transform: translateY(12px);
     transition: transform 0.16s ease-in;
 }
 
@@ -530,7 +552,7 @@ input::-ms-clear {
 
 .modal-overlay.active .modal-card {
     transform: none;
-    transition: transform 0.38s cubic-bezier(0.16, 1, 0.3, 1);
+    transition: transform 0.26s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .modal-actions {
@@ -552,10 +574,14 @@ input::-ms-clear {
     width: 260px;
     background: var(--bg-card);
     border-right: 1px solid var(--border-light);
-    padding: 2rem 1.5rem;
+    padding: 1.5rem;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
+    /* The menu and what's below it never touch; in a very low window the
+       sidebar scrolls. */
+    gap: 1.5rem;
+    overflow-y: auto;
     position: sticky;
     top: 0;
     height: 100vh;
@@ -564,7 +590,7 @@ input::-ms-clear {
 .sidebar-bottom {
     display: flex;
     flex-direction: column;
-    gap: 0.35rem;
+    gap: 0.125rem;
     padding-top: 1rem;
     border-top: 1px solid var(--border-light);
 }
@@ -579,7 +605,8 @@ input::-ms-clear {
     font-weight: 700;
     color: var(--text-primary);
     text-decoration: none;
-    margin-bottom: 2rem;
+    padding-left: 0.85rem;
+    margin-bottom: 1.25rem;
     display: block;
 }
 
@@ -587,20 +614,46 @@ input::-ms-clear {
     list-style: none;
     display: flex;
     flex-direction: column;
-    gap: 0.35rem;
+    gap: 0.125rem;
+}
+
+/* Icons: one file each in admin/icons/, all drawn as thin lines in
+   the text's color. Beside small text they're smaller, with a slightly
+   thicker line so they stay clear. */
+.icon {
+    flex-shrink: 0;
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.btn .icon,
+.back-link .icon {
+    width: 18px;
+    height: 18px;
+}
+
+.meta .icon {
+    width: 15px;
+    height: 15px;
+    stroke-width: 1.75;
 }
 
 .nav-item {
     display: flex;
     align-items: center;
     gap: 0.75rem;
-    padding: 0.65rem 0.85rem;
+    padding: 0.45rem 0.85rem;
     color: var(--text-secondary);
     text-decoration: none;
     font-size: 0.9rem;
     font-weight: 500;
     border-radius: 8px;
-    transition: all 0.15s ease;
+    transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 /* A small count next to a menu item: comments waiting, an update. Same
@@ -636,15 +689,79 @@ input::-ms-clear {
     font-weight: 600;
 }
 
+/* The whole width of the window. */
 .main-content {
     flex: 1;
+    min-width: 0;
     padding: 2.5rem 3rem;
-    max-width: 1000px;
+}
+
+/* Text for reading keeps a comfortable line, however wide the page is. */
+.page-header p,
+.main-content .form-hint,
+.check-row > span,
+.list-row .prose,
+.alert {
+    max-width: 48rem;
+}
+
+/* Something to add on the left, the list it goes into on the right. */
+.split {
+    display: grid;
+    grid-template-columns: minmax(18rem, 1fr) minmax(0, 2fr);
+    gap: 1.25rem;
+    align-items: start;
+}
+
+/* Cards side by side where there's room, as tall as each other. */
+.card-columns {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+    gap: 1.25rem;
+    margin-bottom: 1.25rem;
+}
+
+.card-columns .card {
+    height: 100%;
+    margin-bottom: 0;
+}
+
+/* Backup and Restore under each other, the long storage form beside them. */
+@media (min-width: 1240px) {
+    .backup-cards > form {
+        grid-column: 2;
+        grid-row: 1 / span 2;
+    }
+
+    .backup-cards {
+        grid-template-rows: auto 1fr;
+    }
+}
+
+/* A form's fields in two columns; anything that isn't one field (a tick box,
+   a row of fields, the buttons) takes the whole width. */
+.form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 1.5rem;
+    align-items: start;
+}
+
+.form-grid > * {
+    grid-column: 1 / -1;
+}
+
+.form-grid > .form-group:not(.wide) {
+    grid-column: auto;
+}
+
+.form-grid .form-row {
+    column-gap: 1.5rem;
 }
 
 .stats-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 1.25rem;
     margin-bottom: 2.5rem;
 }
@@ -762,9 +879,9 @@ input::-ms-clear {
     list-style: none;
     padding: 0;
     margin: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 0.75rem;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+    gap: 0.75rem 1.5rem;
 }
 
 .checklist-step {
@@ -785,7 +902,7 @@ input::-ms-clear {
     margin-top: 0.1rem;
     fill: none;
     stroke: var(--border-light);
-    stroke-width: 2;
+    stroke-width: 1.5;
     stroke-linecap: round;
     stroke-linejoin: round;
 }
@@ -820,9 +937,25 @@ input::-ms-clear {
 }
 
 /* Dashboard: boxes each person can move and hide (Customize, dashboard.js) */
+.dashboard-sections {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1.25rem;
+    /* What the boxes' places are measured from while dragging (dashboard.js). */
+    position: relative;
+}
+
+/* Two beside each other, as tall as each other; one left alone in its row
+   takes all of it, and so do the totals. */
 .dashboard-section {
     position: relative;
-    margin-bottom: 1.25rem;
+    display: grid;
+    flex: 1 1 26rem;
+    min-width: 0;
+}
+
+.dashboard-section[data-section="stats"] {
+    flex-basis: 100%;
 }
 
 .dashboard-section > .card,
@@ -1205,11 +1338,13 @@ input::-ms-clear {
     align-items: center;
     gap: 1rem;
     padding: 0.9rem 1.25rem;
-    border-top: 1px solid var(--border-light);
+    /* The line above a row is drawn inside it, so it takes no room and
+       nothing shifts by a pixel when the first row goes. */
+    box-shadow: inset 0 1px 0 var(--border-light);
 }
 
 .list-row:first-child {
-    border-top: 0;
+    box-shadow: none;
 }
 
 .list-row:hover {
@@ -1442,8 +1577,9 @@ label.tag-chip:has(input:checked) {
     font-weight: 600;
 }
 
-/* With tabs, the tab names the card, so its own title isn't repeated. */
-.has-tabs [data-tab-panel] .card > .section-title:first-child {
+/* With tabs, the tab names the card, so its own title isn't repeated. Cards
+   side by side keep theirs, to tell them apart. */
+.has-tabs [data-tab-panel] .card:not(.card-columns .card) > .section-title:first-child {
     display: none;
 }
 
@@ -1453,14 +1589,16 @@ label.tag-chip:has(input:checked) {
     margin-left: 0.2rem;
 }
 
-/* Red text uses the darker "danger text" red: the bright red is too light
-   to read as small text on white (WCAG AA). */
+/* Deleting stays quiet until you're about to do it: grey in lists, red when
+   pointed at. (The darker "danger text" red: the bright one is too light to
+   read as small text on white, WCAG AA.) */
 .btn-ghost-danger {
     background: transparent;
-    color: var(--danger-text);
+    color: var(--text-secondary);
 }
 
-.btn-ghost-danger:hover {
+.btn-ghost-danger:hover,
+.btn-ghost-danger:focus-visible {
     background-color: var(--danger-bg);
     color: var(--danger-text);
 }
@@ -1539,7 +1677,7 @@ code {
 
 .editor-layout {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 280px;
+    grid-template-columns: minmax(0, 1fr) clamp(280px, 24%, 380px);
     gap: 1.5rem;
     align-items: start;
 }
@@ -1698,16 +1836,6 @@ code {
     color: var(--text-primary);
 }
 
-.format-bar svg {
-    width: 17px;
-    height: 17px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 2;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-}
-
 .format-sep {
     width: 1px;
     height: 20px;
@@ -1729,9 +1857,11 @@ code {
     border-color: var(--accent-black);
 }
 
+/* The paper takes the whole width; the text stays in a readable column in
+   its middle, as on the site. */
 .visual-editor .ProseMirror {
     min-height: 60vh;
-    padding: 1.25rem 1.5rem;
+    padding: 1.5rem max(1.5rem, (100% - 46rem) / 2);
     outline: none;
 }
 
@@ -1811,7 +1941,9 @@ code {
     margin: 0;
 }
 
-.visual-editor .ProseMirror-selectednode {
+/* Only while writing: a post that starts with a picture or a box would
+   otherwise open with it outlined. */
+.visual-editor .ProseMirror-focused .ProseMirror-selectednode {
     outline: 2px solid var(--accent-black);
     outline-offset: 2px;
 }
@@ -2024,6 +2156,8 @@ code {
    ============================================================ */
 
 .media-grid {
+    /* A removed card fades where it is while the others close the gap. */
+    position: relative;
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
     gap: 1rem;
@@ -2126,9 +2260,28 @@ video.media-thumb {
     margin-bottom: 1rem;
 }
 
-.upload-inline input[type="file"] {
-    flex: 1;
-    font-size: 0.8rem;
+/* A button that uploads what you choose right away. The file field lies over
+   it, unseen, so files can also be dropped on the button. */
+.file-button {
+    position: relative;
+    overflow: hidden;
+}
+
+.file-button input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    opacity: 0;
+    cursor: pointer;
+}
+
+.file-button input::file-selector-button {
+    cursor: pointer;
+}
+
+.file-button:focus-within {
+    outline: 2px solid var(--accent-black);
+    outline-offset: 2px;
 }
 
 /* Setup: "How do you want to start?", two choices as boxes. */
@@ -2234,22 +2387,18 @@ video.media-thumb {
 }
 
 /* Finished steps show a check mark instead of their number. */
-.step-check {
+.setup-progress .icon {
     display: none;
     width: 14px;
     height: 14px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 3;
-    stroke-linecap: round;
-    stroke-linejoin: round;
+    stroke-width: 2.5;
 }
 
 .setup-progress li.done b {
     display: none;
 }
 
-.setup-progress li.done .step-check {
+.setup-progress li.done .icon {
     display: block;
 }
 
@@ -2268,9 +2417,11 @@ video.media-thumb {
    11. SMALL SCREENS
    ============================================================ */
 
-@media (max-width: 960px) {
-    .editor-layout {
-        grid-template-columns: 1fr;
+@media (max-width: 1100px) {
+    .editor-layout,
+    .split,
+    .form-grid {
+        grid-template-columns: minmax(0, 1fr);
     }
 }
 
@@ -2298,6 +2449,7 @@ video.media-thumb {
     }
 
     .sidebar-brand {
+        padding-left: 0;
         margin-bottom: 0;
         min-width: 0;
         overflow: hidden;
@@ -2317,6 +2469,11 @@ video.media-thumb {
 
     .sidebar nav {
         margin-top: 0.75rem;
+    }
+
+    /* Taller, for fingers. */
+    .nav-item {
+        padding-block: 0.65rem;
     }
 
     .nav-list {
@@ -2596,33 +2753,49 @@ video.media-thumb {
     text-align: center;
 }
 
-/* Changing several posts at once: the bar above the list, a box per row. */
+/* The row above the post list. Always the same height, whatever it shows, so
+   ticking a post or moving one to the trash never moves the list. */
+.list-tools {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    height: 2.75rem;
+    /* In line with the boxes in the rows below (their padding + border). */
+    padding-left: calc(1.25rem + 1px);
+    font-size: 0.85rem;
+}
+
 .bulk-bar {
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    flex-wrap: wrap;
-    padding: 0.6rem 0.75rem 0.6rem 1.1rem;
-    margin-bottom: 0.75rem;
-    font-size: 0.875rem;
-    background: var(--bg-card);
-    border: 1px solid var(--border-light);
-    border-radius: 10px;
-    box-shadow: var(--shadow-card);
+    min-width: 0;
+    /* On a phone the buttons scroll sideways, like the tabs above. */
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.bulk-bar .btn {
+    flex-shrink: 0;
 }
 
 .bulk-bar b {
-    margin-right: auto;
+    margin-right: 0.5rem;
+    white-space: nowrap;
     font-variant-numeric: tabular-nums;
+}
+
+/* While something is ticked, the count says it: only the box stays. */
+.has-ticked .select-all span,
+.has-ticked .trash-notice {
+    display: none;
 }
 
 .select-all {
     display: inline-flex;
     align-items: center;
     gap: 0.6rem;
-    /* In line with the boxes in the rows below (their padding + border). */
-    margin: 0 0 0.6rem calc(1.25rem + 1px);
-    font-size: 0.85rem;
+    flex-shrink: 0;
     color: var(--text-secondary);
     cursor: pointer;
 }
@@ -2641,19 +2814,27 @@ video.media-thumb {
     background: var(--chip-bg);
 }
 
-/* "Moved to the trash", with Undo, above the post list. */
+/* "Moved to the trash", with Undo, at the end of the row above the list. */
 .trash-notice {
     display: flex;
     align-items: center;
-    justify-content: space-between;
     gap: 0.75rem;
-    flex-wrap: wrap;
-    padding: 0.6rem 0.75rem 0.6rem 1.1rem;
-    margin-bottom: 0.75rem;
-    font-size: 0.875rem;
-    background: var(--bg-card);
-    border: 1px solid var(--border-light);
-    border-radius: 10px;
+    min-width: 0;
+    margin-left: auto;
+}
+
+.trash-notice span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.trash-notice .btn {
+    flex-shrink: 0;
+}
+
+.trash-notice:not(:empty) {
+    animation: fade-in 0.2s ease;
 }
 
 /* Importing from WordPress (admin/templates/import.html) */
@@ -2789,6 +2970,15 @@ video.media-thumb {
    MOTION: moving between pages, saving, items coming and going
    ============================================================ */
 
+/* Rows closing up and opening, cards and boxes gliding: see "Motion" at the
+   top of admin.js, which every list uses. Here are the parts CSS does alone. */
+
+/* The scrollbar keeps its place, so a page that gets longer or shorter
+   doesn't move sideways (where scrollbars take room, as on Windows). */
+html {
+    scrollbar-gutter: stable;
+}
+
 /* Moving to another admin page: the sidebar stays still and only the content
    changes. The old content steps back and fades out quickly, then the new
    content rises softly into place. They barely overlap, so text never shows
@@ -2817,11 +3007,11 @@ video.media-thumb {
 }
 
 ::view-transition-old(page) {
-    animation: page-out 120ms cubic-bezier(0.4, 0, 1, 1) both;
+    animation: page-out 80ms cubic-bezier(0.4, 0, 1, 1) both;
 }
 
 ::view-transition-new(page) {
-    animation: page-in 340ms cubic-bezier(0.16, 1, 0.3, 1) 90ms both;
+    animation: page-in 220ms cubic-bezier(0.16, 1, 0.3, 1) 40ms both;
 }
 
 @keyframes page-out {
@@ -2834,7 +3024,7 @@ video.media-thumb {
 @keyframes page-in {
     from {
         opacity: 0;
-        transform: translateY(14px);
+        transform: translateY(8px);
     }
 }
 
@@ -2842,6 +3032,12 @@ video.media-thumb {
     from {
         opacity: 0;
         transform: translateY(-6px);
+    }
+}
+
+@keyframes fade-in {
+    from {
+        opacity: 0;
     }
 }
 
@@ -2857,59 +3053,64 @@ video.media-thumb {
     transform: translateY(1px);
 }
 
-/* While saving: htmx marks the form or button with .htmx-request, admin.js
-   and editor.js mark buttons with .is-busy. The button dims, shows a small
-   spinner and can't be clicked twice. */
+/* While saving: admin.js and editor.js mark the button with .is-busy. It
+   can't be clicked twice, and keeps its exact size. Only when the answer
+   takes longer than a blink, a spinner takes the place of the label. */
 .btn.is-busy,
-.btn.htmx-request,
-form.htmx-request [type="submit"] {
+form.htmx-request .file-button {
     pointer-events: none;
-    opacity: 0.75;
+    -webkit-text-fill-color: transparent;
+    transition-delay: 0.2s;
+}
+
+.btn .icon {
+    transition: opacity 0.12s ease;
+}
+
+.btn.is-busy .icon,
+form.htmx-request .file-button .icon {
+    opacity: 0;
+    transition-delay: 0.2s;
 }
 
 .btn.is-busy::after,
-.btn.htmx-request::after,
-form.htmx-request [type="submit"]::after {
+form.htmx-request .file-button::after {
     content: "";
-    width: 0.8em;
-    height: 0.8em;
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    width: 1em;
+    height: 1em;
     border: 2px solid currentColor;
     border-right-color: transparent;
     border-radius: 50%;
-    animation: spin 0.6s linear infinite;
+    animation: fade-in 0.12s ease 0.2s backwards, spin 0.6s linear infinite;
 }
 
 form.htmx-request {
     cursor: progress;
 }
 
-/* New things (a tag, a person, a message, a re-shown form) fade in: htmx
-   gives new content the class htmx-added for a moment. */
-.alert,
-[data-item],
-#media-page,
-#theme-options-form {
+/* A message comes with a small drop, and "Saved." fades away after a while
+   (admin.js). */
+.form-status .alert {
+    animation: drop-in 0.2s cubic-bezier(0.16, 1, 0.3, 1);
     transition: opacity 0.2s ease;
 }
 
-.htmx-added {
-    opacity: 0;
-}
-
-/* Removed items fade out first (hx-swap="delete swap:200ms"). */
-[data-item].htmx-swapping,
-.checklist.htmx-swapping {
-    opacity: 0;
-}
-
-/* "Saved." fades away after a while (admin.js). */
 .alert.fading {
     opacity: 0;
 }
 
-/* Switching tabs: the new panel rises softly into place. */
-.has-tabs [data-tab-panel] {
-    animation: panel-in 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+/* Pictures just uploaded. */
+.fade-in {
+    animation: fade-in 0.24s ease;
+}
+
+/* Switching tabs: the new panel rises softly into place. Not on the first
+   one, which came in with the page. */
+.tab-switched [data-tab-panel] {
+    animation: panel-in 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 @keyframes panel-in {
@@ -2917,6 +3118,13 @@ form.htmx-request {
         opacity: 0;
         transform: translateY(6px);
     }
+}
+
+/* A part that's refreshed after saving keeps its margins inside, so its
+   height can change smoothly (replaceLiveParts in admin.js). */
+aside > [data-live],
+.panel > div[data-live]:not(.tag-list) {
+    display: flow-root;
 }
 
 /* The phone menu slides down a little as it opens. */
@@ -2952,7 +3160,11 @@ form.htmx-request {
 }
 
 .btn.is-done {
-    color: transparent !important;
+    -webkit-text-fill-color: transparent;
+}
+
+.btn.is-done .icon {
+    opacity: 0;
 }
 
 .btn-check {
@@ -2969,7 +3181,7 @@ form.htmx-request {
 }
 
 .btn.is-done .btn-check {
-    stroke: var(--check-color, currentColor);
+    stroke: currentColor;
 }
 
 .btn-check path {
@@ -3004,11 +3216,6 @@ form.htmx-request {
     animation: draw-check 0.32s cubic-bezier(0.65, 0, 0.35, 1) forwards;
 }
 
-/* Messages under a form arrive with a small drop. */
-.form-status .alert {
-    animation: drop-in 0.28s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
 /* A count next to a menu item gives one small bounce when it changes. */
 @keyframes pop {
     0% { transform: scale(1); }
@@ -3018,22 +3225,6 @@ form.htmx-request {
 
 .nav-badge.pop {
     animation: pop 0.42s cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-
-/* A removed row closes the gap below it instead of the rest jumping up
-   (admin.js sets its height first, then this takes it to nothing). */
-.collapsing {
-    overflow: hidden;
-    opacity: 0;
-    height: 0 !important;
-    min-height: 0 !important;
-    margin-top: 0 !important;
-    margin-bottom: 0 !important;
-    padding-top: 0 !important;
-    padding-bottom: 0 !important;
-    border-width: 0 !important;
-    transition: height 0.26s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.18s ease,
-        margin 0.26s cubic-bezier(0.4, 0, 0.2, 1), padding 0.26s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 /* People who ask their system for less motion get none. */

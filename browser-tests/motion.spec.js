@@ -1,0 +1,118 @@
+// Things in the admin move smoothly: nothing jumps, and saving or ticking
+// doesn't move what you're looking at.
+const { test, expect } = require("@playwright/test");
+const { start, address, owner } = require("./site");
+
+let site;
+let signedIn;
+
+test.beforeAll(async ({ browser }) => {
+    site = await start();
+    const page = await browser.newPage();
+    await page.goto(site.setupLink);
+    await page.fill("[name=blog_name]", "Test Blog");
+    await page.click("[data-next]");
+    await page.fill("[name=name]", "Ada");
+    await page.fill("[name=email]", owner.email);
+    await page.fill("[name=password]", owner.password);
+    await page.fill("[name=confirm_password]", owner.password);
+    await page.click("[type=submit]");
+    await expect(page).toHaveURL(`${address}/admin`);
+    signedIn = await page.context().cookies();
+    await page.close();
+});
+
+test.afterAll(() => site?.stop());
+
+test.beforeEach(async ({ page }) => {
+    await page.context().addCookies(signedIn);
+});
+
+// Notes where an element is on every frame, until `stop` gives the list back.
+async function follow(page, selector) {
+    await page.evaluate((selector) => {
+        const element = document.querySelector(selector);
+        window.places = [];
+        const note = () => {
+            if (element.isConnected) window.places.push(element.getBoundingClientRect().top);
+            window.following = requestAnimationFrame(note);
+        };
+        note();
+    }, selector);
+    return () => page.evaluate(() => (cancelAnimationFrame(window.following), window.places));
+}
+
+test("rows glide together when one is deleted, and one that's added opens up", async ({ page }) => {
+    await page.goto(`${address}/admin/tags`);
+    for (const name of ["Bread", "Cake", "Soup"]) {
+        await page.fill("[name=name]", name);
+        await page.click("text=Add tag");
+        await expect(page.locator("#tag-list [data-item]").first()).toContainText(name);
+    }
+    // Soup, Cake, Bread and a new site's own tags. Delete one from the middle
+    // and watch the last.
+    await page.waitForTimeout(400);
+    const count = await page.locator("#tag-list [data-item]").count();
+    const last = `#${await page.locator("#tag-list [data-item]").last().getAttribute("id")}`;
+    const stop = await follow(page, last);
+    await page.locator("#tag-list [data-item]", { hasText: "Cake" }).getByRole("button", { name: "Delete" }).click();
+    await page.click("#confirm-delete");
+    await expect(page.locator("#tag-list [data-item]")).toHaveCount(count - 1);
+    await page.waitForTimeout(200);
+
+    const places = await stop();
+    const [from, to] = [places[0], places.at(-1)];
+    expect(to).toBeLessThan(from - 30);
+    // Seen on the way (not a jump), always upwards, and never past its place.
+    expect(places.filter((place) => place < from - 2 && place > to + 2).length).toBeGreaterThan(2);
+    for (let i = 1; i < places.length; i++) expect(places[i]).toBeLessThanOrEqual(places[i - 1] + 0.5);
+});
+
+test("saving doesn't move the button", async ({ page }) => {
+    await page.goto(`${address}/admin/profile`);
+    const button = page.locator("[data-tab-panel=about] [type=submit]");
+    const before = await button.boundingBox();
+    await button.click();
+    await expect(page.locator("[data-tab-panel=about] .form-status")).toContainText("Saved");
+    expect(await button.boundingBox()).toEqual(before);
+});
+
+test("ticking a post or moving one to the trash doesn't push the list down", async ({ page }) => {
+    for (const name of ["Lemon cake", "Rye bread"]) {
+        await page.goto(`${address}/admin/posts/new`);
+        await page.locator(".editor-title").fill(name);
+        await page.keyboard.press("ControlOrMeta+s");
+        await expect(page).toHaveURL(/\/edit$/);
+    }
+    await page.goto(`${address}/admin/posts`);
+    const list = page.locator("#post-list");
+    const top = async () => (await list.boundingBox()).y;
+    const before = await top();
+    await list.locator(".row-pick").first().check();
+    await expect(page.locator("[data-bulk-bar]")).toBeVisible();
+    expect(await top()).toBe(before);
+    await page.click("[data-bulk-clear]");
+    await list.getByRole("button", { name: "Move to trash" }).first().click();
+    await expect(page.locator("#trash-notice")).toContainText("moved to the trash");
+    expect(await top()).toBe(before);
+});
+
+test("Undo brings the last post back where it was, after deleting several", async ({ page }) => {
+    for (const name of ["First", "Second", "Third"]) {
+        await page.goto(`${address}/admin/posts/new`);
+        await page.locator(".editor-title").fill(name);
+        await page.keyboard.press("ControlOrMeta+s");
+        await expect(page).toHaveURL(/\/edit$/);
+    }
+    await page.goto(`${address}/admin/posts`);
+    const titles = page.locator("#post-list .row-title");
+    const before = await titles.allTextContents();
+    for (const name of ["Third", "Second"]) {
+        await page.locator("#post-list [data-item]", { hasText: name }).getByRole("button", { name: "Move to trash" }).click();
+        await expect(page.locator("#trash-notice")).toContainText(name);
+    }
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(titles.filter({ hasText: "Second" })).toBeVisible();
+    await expect(page.locator("#trash-notice")).toBeEmpty();
+    expect(await titles.allTextContents()).toEqual(before.filter((name) => name !== "Third"));
+});

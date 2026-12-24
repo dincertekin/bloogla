@@ -156,6 +156,7 @@ impl TestSite {
         crate::db::settings::invalidate();
         crate::handlers::admin::auth::clear_test_failures();
         crate::handlers::site::analytics::forget_unsaved_views();
+        crate::services::import::reset();
 
         let database = std::env::temp_dir().join(format!(
             "bloogla-test-{}.db",

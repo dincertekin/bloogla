@@ -70,7 +70,7 @@ browser-tests/       a few tests in a real browser, for the admin's JavaScript
 
 ### Follow one click
 
-Here is **Settings → Redirects → Add Redirect**, start to finish. Every admin
+Here is **Settings → Redirects → Add redirect**, start to finish. Every admin
 screen works the same way.
 
 1. `admin/templates/settings.html`: the form has `hx-post="/admin/redirects"`.

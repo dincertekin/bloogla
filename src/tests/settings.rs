@@ -155,8 +155,7 @@ async fn verification_tags_go_on_every_page_and_scripts_dont() {
         .post(
             "/admin/settings/general",
             &[
-                ("blog_name", "Test Blog"),
-                ("language", "en"),
+                ("code_card", "1"),
                 (
                     "head_code",
                     "<meta name=\"google-site-verification\" content=\"x7Gm\" />",
@@ -180,8 +179,7 @@ async fn verification_tags_go_on_every_page_and_scripts_dont() {
         .post(
             "/admin/settings/general",
             &[
-                ("blog_name", "Test Blog"),
-                ("language", "en"),
+                ("code_card", "1"),
                 (
                     "head_code",
                     "<script src=\"https://tracker.example/t.js\"></script>",
@@ -217,8 +215,7 @@ async fn analytics_code_runs_once_the_owner_allows_it_but_not_on_private_pages()
     let mut site = TestSite::with_owner().await;
     let save = |allow: &'static str| {
         [
-            ("blog_name", "Test Blog"),
-            ("language", "en"),
+            ("code_card", "1"),
             ("head_code", ANALYTICS),
             ("allow_outside_code", allow),
         ]
@@ -292,8 +289,7 @@ async fn only_admins_change_the_code_for_every_page() {
         .post(
             "/admin/settings/general",
             &[
-                ("blog_name", "Test Blog"),
-                ("language", "en"),
+                ("code_card", "1"),
                 ("head_code", ANALYTICS),
                 ("allow_outside_code", "1"),
             ],
@@ -305,6 +301,36 @@ async fn only_admins_change_the_code_for_every_page() {
 }
 
 #[tokio::test]
+async fn the_site_and_code_cards_dont_touch_each_other() {
+    let mut site = TestSite::with_owner().await;
+    site.post(
+        "/admin/settings/general",
+        &[
+            ("code_card", "1"),
+            ("head_code", "<meta name=\"check\" content=\"x7Gm\">"),
+        ],
+    )
+    .await;
+    site.post(
+        "/admin/settings/general",
+        &[("blog_name", "New name"), ("language", "en")],
+    )
+    .await;
+    let home = site.get("/").await.body;
+    assert!(home.contains("New name"));
+    assert!(home.contains("x7Gm"), "saving the title keeps the code");
+
+    site.post(
+        "/admin/settings/general",
+        &[("code_card", "1"), ("head_code", "")],
+    )
+    .await;
+    let home = site.get("/").await.body;
+    assert!(home.contains("New name"), "saving the code keeps the title");
+    assert!(!home.contains("x7Gm"));
+}
+
+#[tokio::test]
 async fn ads_txt_is_shown_once_it_has_lines() {
     let mut site = TestSite::with_owner().await;
     assert_eq!(site.get("/ads.txt").await.status, StatusCode::NOT_FOUND);
@@ -313,8 +339,7 @@ async fn ads_txt_is_shown_once_it_has_lines() {
         .post(
             "/admin/settings/general",
             &[
-                ("blog_name", "Test Blog"),
-                ("language", "en"),
+                ("code_card", "1"),
                 (
                     "ads_txt",
                     "google.com, pub-1234, DIRECT, f08c47fec0942fa0  \r\n\r\n",
@@ -335,8 +360,8 @@ async fn ads_txt_is_shown_once_it_has_lines() {
         .post(
             "/admin/settings/general",
             &[
-                ("blog_name", "Test Blog"),
-                ("language", "en"),
+                ("code_card", "1"),
+                ("head_code", ""),
                 ("ads_txt", &too_long),
             ],
         )

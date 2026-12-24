@@ -42,8 +42,10 @@
                     <textarea name="content" class="form-control" rows="3" maxlength="5000" required
                         aria-label="{{ me.tv("Your reply to {name}", comment.author) }}"></textarea>
                     <p class="form-hint" style="margin: 0.35rem 0 0.6rem">{{ me.tv("Shown on your site right away, as {name}.", me.display_name()) }}</p>
-                    <div class="form-status"></div>
-                    <button type="submit" class="btn btn-primary btn-sm">{{ me.t("Reply") }}</button>
+                    <div class="form-end">
+                        <button type="submit" class="btn btn-primary btn-sm">{{ me.t("Reply") }}</button>
+                        <div class="form-status"></div>
+                    </div>
                 </form>
             </details>
             {% endif %}
@@ -51,14 +53,14 @@
         <div class="row-actions">
             {% if active_filter != "approved" %}
             <button type="button" class="btn btn-secondary btn-sm" hx-post="/admin/comments/{{ comment.id }}/approve"
-                hx-target="#comment-{{ comment.id }}" hx-swap="delete swap:200ms">{{ me.t("Approve") }}</button>
+                hx-target="#comment-{{ comment.id }}" hx-swap="delete swap:260ms">{{ me.t("Approve") }}</button>
             {% endif %}
             {% if active_filter != "spam" %}
             <button type="button" class="btn btn-ghost btn-sm" hx-post="/admin/comments/{{ comment.id }}/spam"
-                hx-target="#comment-{{ comment.id }}" hx-swap="delete swap:200ms">{{ me.t("Spam") }}</button>
+                hx-target="#comment-{{ comment.id }}" hx-swap="delete swap:260ms">{{ me.t("Spam") }}</button>
             {% else %}
             <button type="button" class="btn btn-ghost btn-sm" hx-post="/admin/comments/{{ comment.id }}/pending"
-                hx-target="#comment-{{ comment.id }}" hx-swap="delete swap:200ms">{{ me.t("Not spam") }}</button>
+                hx-target="#comment-{{ comment.id }}" hx-swap="delete swap:260ms">{{ me.t("Not spam") }}</button>
             {% endif %}
             <button type="button" class="btn btn-ghost-danger btn-sm" data-delete-url="/admin/comments/{{ comment.id }}"
                 data-delete-target="#comment-{{ comment.id }}" data-confirm-title="{{ me.t("Delete this comment?") }}"

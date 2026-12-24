@@ -1,6 +1,6 @@
-<!-- Settings → Backup → Restore. Also sent alone after "Check backup" and
-     "Cancel" (handlers/admin/backup.rs). -->
-<section class="card" id="restore" data-steps style="margin-top: 1.5rem">
+<!-- Settings → Backup → Restore. Also sent alone after choosing a file
+     and "Cancel" (handlers/admin/backup.rs). -->
+<section class="card" id="restore" data-steps>
     <h2 class="section-title">{{ me.t("Restore") }}</h2>
 
     {% if let Some(error) = restore.error %}
@@ -37,13 +37,11 @@
         {{ me.t("Put your site back the way it was in a backup .zip (the file Download backup gives you). You'll see what's in it before anything changes.") }}
     </p>
     <form hx-post="/admin/backup/restore/check" hx-encoding="multipart/form-data" hx-target="#restore"
-        hx-swap="outerHTML">
-        <div class="form-group">
-            <label for="restore-file">{{ me.t("Backup file") }}</label>
-            <input type="file" id="restore-file" name="backup" class="form-control" accept=".zip,application/zip"
-                required />
-        </div>
-        <button type="submit" class="btn btn-primary">{{ me.t("Check backup") }}</button>
+        hx-swap="outerHTML" hx-trigger="change">
+        <label class="btn btn-primary file-button">
+            {{ me.t("Choose backup file") }}
+            <input type="file" id="restore-file" name="backup" accept=".zip,application/zip" />
+        </label>
     </form>
     {% endif %}
 </section>

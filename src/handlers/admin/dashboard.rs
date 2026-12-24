@@ -241,16 +241,19 @@ async fn site_health(state: &AppState, me: &CurrentUser) -> Vec<HealthRow> {
     }
 
     let email = !site.smtp_host.is_empty();
-    rows.push(HealthRow {
-        ok: email,
-        text: if email {
-            me.t("Email is set up.").to_string()
-        } else {
-            me.t("Email isn't set up, so you won't hear about new comments and can't reset a forgotten password.")
-                .to_string()
-        },
-        link: (!email).then(|| ("/admin/settings#email".to_string(), me.t("Set up email"))),
-    });
+    // "Get your site ready" already asks for it while that list shows.
+    if email || site.checklist_hidden {
+        rows.push(HealthRow {
+            ok: email,
+            text: if email {
+                me.t("Email is set up.").to_string()
+            } else {
+                me.t("Email isn't set up, so you won't hear about new comments and can't reset a forgotten password.")
+                    .to_string()
+            },
+            link: (!email).then(|| ("/admin/settings#email".to_string(), me.t("Set up email"))),
+        });
+    }
 
     let current = updates::CURRENT_VERSION;
     rows.push(match updates::available(&state.newer_release) {

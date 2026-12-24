@@ -26,7 +26,7 @@ fn closed_pop_ups_are_hidden_from_the_keyboard_and_screen_readers() {
 async fn the_editor_has_a_heading_and_named_side_areas() {
     let mut site = TestSite::with_owner().await;
     let editor = site.get("/admin/posts/new").await.body;
-    assert!(editor.contains(r#"<h1 class="visually-hidden">New Post</h1>"#));
+    assert!(editor.contains(r#"<h1 class="visually-hidden">New post</h1>"#));
     // Two side areas (the menu and the post's settings) need telling apart.
     assert!(editor.contains(r#"<aside class="sidebar" aria-label="Menu">"#));
 }

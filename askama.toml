@@ -1,3 +1,4 @@
 # Askama compiles the admin panel's HTML templates into the binary.
 [general]
-dirs = ["admin/templates"]
+# "admin" is here for the icons: {% include "icons/post.svg" %}.
+dirs = ["admin/templates", "admin"]

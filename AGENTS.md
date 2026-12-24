@@ -75,6 +75,8 @@ built file.
 - `src/tests/`: full-request tests with `TestSite` (fresh database each)
 - `browser-tests/`: the admin in a real browser (Playwright)
 - `admin/static/js/admin.js`: shared admin behaviour, documented at the top
+- `admin/icons/`: the admin's icons, one file each, from the free Hugeicons set
+  (`{% include "icons/post.svg" %}`). Don't mix in other sets.
 - `themes/`: the seven bundled themes, embedded and installed on start
 - `migrations/`: SQL migrations, applied on start
 - `docs/`: documentation for site owners and theme authors
@@ -136,7 +138,7 @@ People update with one click and can't fix things by hand.
 - **Bloogla loads nothing from other servers.** Bloogla itself and the
   bundled themes never add CDNs, web fonts, analytics or trackers to public
   pages. The owner may add outside code (embeds in a post, or analytics and
-  ads in Settings → Site): their choice, off until they turn it on, and
+  ads in Settings → Code & ads): their choice, off until they turn it on, and
   explained where it's switched on. Pages whose address is a secret (private
   draft links, subscription links) never get outside code.
 - **Keep pages light:** no query per item in a list, no new JavaScript on
@@ -189,7 +191,9 @@ People update with one click and can't fix things by hand.
   WordPress export. In WordPress, use Tools → Export."), never a raw error.
 - **Design:** reuse the admin's components (cards, `.btn`, badges, tabs,
   modals) and CSS variables. Monochrome, no gradients or emoji, short human
-  copy. Propose visible design changes before making them (people: open an
+  copy. Screens use the whole width of the window (`.split`, `.card-columns`,
+  `.form-grid`); only text for reading keeps a narrower line. Propose visible
+  design changes before making them (people: open an
   issue with a sketch first).
 - **Accessibility:** every field has a label, everything works with the
   keyboard, pop-ups keep focus inside and give it back, images have alt
@@ -201,7 +205,9 @@ People update with one click and can't fix things by hand.
   `admin/static/css/style.css`). Never show two pages at once, never scale
   text. Motion means the same everywhere: a shake is "no" (only for what
   someone typed), a check drawing itself is "done", rows close up when
-  removed, pop-ups rise in. Reuse `shake` and `showDone` (`admin.js`).
+  removed, pop-ups rise in. Reuse `closeUp`, `openUp`, `glide`, `shake` and
+  `showDone` (`admin.js`); don't write new ones. Nothing jumps: a message or a
+  bar never pushes what someone is looking at or just clicked.
   Always respect `prefers-reduced-motion`.
 - **The terminal window:** what the person running Bloogla sees goes through
   `app::console` (`activity_t`, `failed`), translated like the admin. Never

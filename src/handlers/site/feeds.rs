@@ -273,7 +273,7 @@ pub async fn robots_txt(State(state): State<AppState>) -> Response {
     ([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], body).into_response()
 }
 
-/// GET /ads.txt -> The lines ad networks ask for (Settings → Site), or "not
+/// GET /ads.txt -> The lines ad networks ask for (Settings → Code & ads), or "not
 /// found" when there are none.
 pub async fn ads_txt(State(state): State<AppState>) -> Response {
     let site = settings::load(&state.pool).await;

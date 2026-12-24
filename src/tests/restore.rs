@@ -145,7 +145,7 @@ async fn a_checked_backup_that_isnt_confirmed_changes_nothing() {
 
     // Cancel forgets it.
     let cancelled = site.post("/admin/backup/restore/cancel", &[]).await;
-    assert!(cancelled.body.contains("Check backup"));
+    assert!(cancelled.body.contains("Choose backup file"));
     assert!(!site.folder.join("data/restore").exists());
     let page = site.post("/admin/backup/restore", &[]).await;
     assert!(page.body.contains("Check the backup again first."));

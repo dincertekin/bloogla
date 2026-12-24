@@ -114,7 +114,7 @@ async fn other_files_are_refused_with_what_to_do() {
     let mut site = TestSite::with_owner().await;
     fresh_start();
     let settings = site.get("/admin/settings").await.body;
-    assert!(settings.contains(r#"<label for="import-file">WordPress export file (.xml)</label>"#));
+    assert!(settings.contains("Choose WordPress file"));
 
     let card = site
         .upload(
@@ -265,7 +265,7 @@ async fn a_wordpress_site_comes_in_with_its_addresses() {
 
     // Back to the upload form.
     let card = site.post("/admin/import/reset", &[]).await.body;
-    assert!(card.contains("Check file"));
+    assert!(card.contains("Choose WordPress file"));
 }
 
 #[tokio::test]
@@ -439,5 +439,5 @@ async fn the_import_card_opened_in_the_browser_leads_to_its_tab() {
     assert_eq!(opened.location(), "/admin/settings#import-export");
     assert!(import_card(&mut site)
         .await
-        .contains("WordPress export file"));
+        .contains("Choose WordPress file"));
 }

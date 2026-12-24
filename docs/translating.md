@@ -25,7 +25,7 @@ need to program or install anything.**
 A language is one file. Each line pairs the English text with yours:
 
 ```rust
-("Save Changes", "Değişiklikleri Kaydet"),
+("Save changes", "Değişiklikleri kaydet"),
 ("by {name}", "{name} tarafından"),
 ```
 

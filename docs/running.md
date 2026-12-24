@@ -186,8 +186,8 @@ itself (**Install new versions automatically**). Both are off at first.
 
 - **Download a backup:** **Settings → Backup** gives one `.zip` with your
   database, images and videos.
-- **Restore:** in **Settings → Backup → Restore**, choose a `.zip` and click
-  **Check backup** to see what's in it. **Restore this backup** saves your
+- **Restore:** in **Settings → Backup → Restore**, click **Choose backup
+  file** and pick a `.zip` to see what's in it. **Restore this backup** saves your
   site as it is now in `data/backups/` first, then replaces everything.
 - **Daily copies:** Bloogla keeps the last 7 days of the database in
   `data/backups/`. Turn this off in **Settings → Backup**.
@@ -266,7 +266,7 @@ Both are in **Settings → Import & export**.
 **Import from WordPress:**
 
 1. In WordPress, go to **Tools → Export**, choose **All content** and download the file.
-2. In Bloogla, choose the file and click **Check file**. You see what's in it before anything changes.
+2. In Bloogla, click **Choose WordPress file** and pick it. You see what's in it before anything changes.
 3. Click **Import**. Bloogla saves a backup first, then imports in the background.
 
 What comes along: posts, pages, drafts, categories, tags,
