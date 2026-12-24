@@ -85,6 +85,8 @@ ExecStart=/opt/bloogla/bloogla
 Environment=BLOOGLA_TLS_DOMAINS=example.com
 Restart=on-failure
 RestartSec=5
+# Room for thousands of visitors at once (each one is an open file)
+LimitNOFILE=65536
 # Ports 80 and 443, without running as root
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE

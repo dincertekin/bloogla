@@ -16,26 +16,31 @@ yourself.
 
 ## Measured
 
-A server limited to **1 processor and 1 GB of memory** (Docker on a
-laptop), with a blog of 600 posts, 30 tags, 3 pages and 4,000 comments.
-Visitors open a mix of pages like a real blog's: mostly posts, then the
-home page, tags, older pages, the archive, the feed and search.
+A rented server with **1 processor and 1 GB of memory** (Vultr, Frankfurt,
+Debian 13), running Bloogla 1.5 as described in
+[Running Bloogla](running.md), with a blog of 600 posts, 30 tags, 3 pages
+and 4,000 comments. Visitors open a mix of pages like a real blog's: mostly
+posts, then the home page, tags, older pages, the archive, the feed and
+search. They came from another computer over the internet, in December 2026.
 
-| | Bloogla 1.4 | Bloogla 1.5 |
-| --- | --- | --- |
-| Pages per second, at most | about 60 | about 1,000 |
-| Typical answer at 500 pages a second | (too many) | 1 ms |
-| Readers at once, each reading 10–40 seconds per page | about 800 | about 8,000 |
-| Memory at the busiest | 306 MB | 669 MB (10,000 readers) |
-| Pages that failed | 0 | 0 |
+| | Bloogla 1.5 |
+| --- | --- |
+| Pages per second, smoothly | about 300 (25 million a day) |
+| Pages per second, at most | about 350 |
+| Time to answer with a page kept in memory | 0.1 ms |
+| Readers at once, each reading 10–40 seconds per page | about 6,000 |
+| Memory with 6,000 readers | 549 MB |
+| Pages that failed, up to 6,000 readers | 0 |
 
-Above its limit Bloogla doesn't stop: pages take longer, and come back
-quickly once the rush is over.
+Above its limit Bloogla doesn't stop: with 10,000 readers at once, pages
+took longer and 4 in 100 failed, memory stayed at 635 MB, and the site was
+back to normal a minute after the rush.
 
-A rented server's processor is often slower than a laptop's, so expect
-lower numbers there. Each reader connected at once also costs some memory
-and processor time. On a busy site, put Cloudflare or a proxy like Caddy
-in front: they share a few connections between all your visitors.
+The same test on a laptop limited to 1 processor and 1 GB gave about 1,000
+pages a second: a laptop's processor is faster than most rented ones.
+Each reader connected at once also costs some memory and processor time.
+On a busy site, put Cloudflare or a proxy like Caddy in front: they share a
+few connections between all your visitors.
 
 ## Measure it yourself
 

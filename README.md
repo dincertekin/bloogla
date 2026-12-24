@@ -24,8 +24,8 @@ the site, the admin and the HTTPS certificate: no PHP, no database server,
 no plugins. Copy it to a server, open the link it prints, and start writing.
 
 - **Simple:** set up in the browser, write in a visual editor.
-- **Fast:** about 1,000 pages a second on a server with 1 CPU and 1 GB of
-  memory ([how we measured](docs/performance.md)).
+- **Fast:** about 300 pages a second on a rented server with 1 CPU and 1 GB
+  of memory ([how we measured](docs/performance.md)).
 - **Safe:** two-factor login, signed updates, strict security by default.
 - **Yours:** everything in one folder, one-click backups, no tracking.
 
