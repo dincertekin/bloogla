@@ -74,3 +74,24 @@ async fn each_person_keeps_their_own_order_and_hidden_boxes() {
         ["referrers", "stats", "views", "top_posts"]
     );
 }
+
+#[tokio::test]
+async fn the_views_total_counts_pages_too() {
+    // "Last 30 days" below it does, so the two would disagree.
+    let mut site = TestSite::with_owner().await;
+    site.publish("Hello", "published").await;
+    sqlx::query("UPDATE posts SET views = 0")
+        .execute(&site.pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE posts SET views = 40 WHERE slug = 'hello'")
+        .execute(&site.pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO posts (title, slug, content, is_page, status, views) VALUES ('Contact', 'contact-us', '', 1, 'published', 2)")
+        .execute(&site.pool)
+        .await
+        .unwrap();
+    let dashboard = site.get("/admin").await.body;
+    assert!(dashboard.contains(r#"<p class="stat-number">42</p>"#));
+}

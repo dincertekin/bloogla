@@ -14,15 +14,15 @@ pub struct TopPost {
     pub views: i64,
 }
 
-/// Published (or scheduled) posts, drafts, and the views of all posts
-/// together. Pages and posts in the trash don't count.
+/// Published (or scheduled) posts, drafts, and the views of posts and pages
+/// together, like "Last 30 days" below it. The trash doesn't count.
 pub async fn totals(pool: &SqlitePool) -> (i64, i64, i64) {
     or_log(
         sqlx::query_as(
-            "SELECT COUNT(*) FILTER (WHERE status != 'draft'),
-                    COUNT(*) FILTER (WHERE status = 'draft'),
+            "SELECT COUNT(*) FILTER (WHERE is_page = 0 AND status != 'draft'),
+                    COUNT(*) FILTER (WHERE is_page = 0 AND status = 'draft'),
                     COALESCE(SUM(views), 0)
-             FROM posts WHERE is_page = 0 AND trashed_at IS NULL",
+             FROM posts WHERE trashed_at IS NULL",
         )
         .fetch_one(pool)
         .await,
