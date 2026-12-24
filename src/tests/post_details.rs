@@ -265,3 +265,53 @@ async fn a_covers_description_comes_from_media() {
         .body
         .contains(reminder));
 }
+
+#[tokio::test]
+async fn themes_get_the_writer_and_full_cards_for_related_posts() {
+    let mut site = TestSite::with_owner().await;
+    let related = [
+        ("title", "Plum tart"),
+        ("content", "Six plums."),
+        ("new_tags", "cake"),
+        ("cover_image", "https://example.com/plum.jpg"),
+        ("status", "published"),
+    ];
+    site.post("/admin/posts", &related).await;
+    site.publish("In between", "published").await;
+    let fields = [
+        ("title", "Lemon cake"),
+        ("new_tags", "cake"),
+        ("status", "published"),
+    ];
+    site.post("/admin/posts", &fields).await;
+    sqlx::query("UPDATE users SET name = 'Ada', slug = 'ada', bio = 'Bakes <a lot>.', photo = '/uploads/ada.jpg'")
+        .execute(&site.pool)
+        .await
+        .unwrap();
+    let post = "{% if author %}[{{ author.name }}|{{ author.bio }}|{{ author.photo | safe }}]{% endif %}\
+        {% for p in related_posts %}({{ p.title }}|{{ p.url | safe }}|{{ p.cover_image | safe }}|{{ p.content | safe }}|{{ p.tags.0.name }}){% endfor %}";
+    site.use_theme(&[
+        ("templates/index.html", ""),
+        ("templates/tag.html", ""),
+        ("templates/post.html", post),
+    ])
+    .await;
+
+    let page = site.get("/post/lemon-cake").await.body;
+    assert!(
+        page.contains("[Ada|Bakes &lt;a lot&gt;.|/uploads/ada.jpg]"),
+        "{page}"
+    );
+    let card = "(Plum tart|/post/plum-tart|https://example.com/plum.jpg|Six plums.|cake)";
+    assert!(page.contains(card), "{page}");
+}
+
+#[tokio::test]
+async fn google_may_show_a_public_cover_large() {
+    let mut site = TestSite::with_owner().await;
+    let url = site.publish("Lemon cake", "published").await;
+    let large = r#"<meta name="robots" content="max-image-preview:large">"#;
+    assert!(site.get(&url).await.body.contains(large));
+    // Pages search engines skip still say only that.
+    assert!(!site.get("/search?q=cake").await.body.contains(large));
+}

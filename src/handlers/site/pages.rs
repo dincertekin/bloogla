@@ -702,23 +702,36 @@ async fn render_post(
     // Related posts, without the two just above.
     if !post.is_page {
         let mut related = posts::related(&state.pool, &post, RELATED_POSTS as i64 + 2).await;
-        related.retain(|link| {
+        related.retain(|other| {
+            let url = post_path(&other.slug, false);
             ![&previous_post, &next_post]
                 .into_iter()
                 .flatten()
-                .any(|shown| shown.url == link.url)
+                .any(|shown| shown.url == url)
         });
         related.truncate(RELATED_POSTS);
+        as_cards(state, &site, &mut related).await;
         context.insert("related_posts", &related);
+
+        // Who wrote it: name, photo and a few words, as on their page.
+        let author = match &post.author_slug {
+            Some(slug) => users::find_listed_author(&state.pool, slug).await,
+            None => None,
+        };
+        context.insert("author", &author);
     }
     context.insert("previous_post", &previous_post);
     context.insert("next_post", &next_post);
 
-    // The subscribe form, for posts (not pages or private previews).
-    if site.subscriptions_on && !post.is_page && !preview {
+    // A post's subscribe form leads back to the post. Private previews have
+    // none, and pages keep the one every page has.
+    if preview {
+        context.insert("subscribe_form", "");
+    } else if site.subscriptions_on && !post.is_page {
+        let action = format!("{path}/subscribe");
         context.insert(
             "subscribe_form",
-            &super::subscribe::form(lang, &path, notices.subscribe.as_deref()),
+            &super::subscribe::form(lang, &action, notices.subscribe.as_deref()),
         );
     }
 

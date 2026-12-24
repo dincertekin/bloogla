@@ -266,9 +266,30 @@ impl Themes {
     pub fn reload_if_changed(&mut self, id: &str) {
         let dir = Path::new(THEMES_DIR).join(id);
         let loaded = self.themes.get(id).and_then(|theme| theme.changed);
-        if loaded.is_none() || newest_change(&dir) != loaded {
+        // A test's theme (see `add_for_test`) has no folder to read again.
+        if dir.is_dir() && (loaded.is_none() || newest_change(&dir) != loaded) {
             self.reload(id);
         }
+    }
+
+    /// A theme made of `(path, text)` templates, to test what themes get.
+    #[cfg(test)]
+    pub fn add_for_test(&mut self, id: &str, templates: &[(&str, &str)]) {
+        let mut tera = Tera::default();
+        tera.add_raw_templates(templates.iter().copied())
+            .expect("templates");
+        let info = ThemeInfo {
+            id: id.to_string(),
+            meta: toml::from_str("name = 'Test'\nversion = '1'\nauthor = ''\ndescription = ''")
+                .expect("theme.toml"),
+            error: None,
+        };
+        let theme = LoadedTheme {
+            info,
+            tera: Some(tera),
+            changed: None,
+        };
+        self.themes.insert(id.to_string(), theme);
     }
 
     /// Every installed theme, the bundled ones first.

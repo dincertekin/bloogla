@@ -84,6 +84,7 @@ static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(())
 pub struct TestSite {
     app: Router,
     pub pool: SqlitePool,
+    themes: Arc<RwLock<crate::services::themes::Themes>>,
     /// What the daily update check found; tests set it instead of asking GitHub.
     pub newer_release: crate::services::updates::NewerRelease,
     /// The visitor's session cookie, once the site has set one.
@@ -173,6 +174,7 @@ impl TestSite {
             page_cache: Default::default(),
         };
         let newer_release = state.newer_release.clone();
+        let themes = state.themes.clone();
         let store = SqliteStore::new(pool.clone());
         store.migrate().await.expect("session table");
         let app =
@@ -185,6 +187,7 @@ impl TestSite {
         TestSite {
             app,
             pool,
+            themes,
             newer_release,
             cookie: None,
             address,
@@ -192,6 +195,14 @@ impl TestSite {
             folder,
             _turn: turn,
         }
+    }
+
+    /// Use a theme made of these templates, to see what themes are given.
+    pub async fn use_theme(&mut self, templates: &[(&str, &str)]) {
+        self.themes.write().unwrap().add_for_test("test", templates);
+        crate::db::settings::save(&self.pool, &[("active_theme", "test".into())])
+            .await
+            .unwrap();
     }
 
     /// A site that's been set up, with the owner signed in.

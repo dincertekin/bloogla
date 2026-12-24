@@ -107,6 +107,10 @@ fn public_routes() -> Router<AppState> {
             "/post/{slug}/subscribe",
             post(site::subscribe::submit).layer(DefaultBodyLimit::max(16 * 1024)),
         )
+        .route(
+            site::subscribe::ANYWHERE,
+            post(site::subscribe::submit_anywhere).layer(DefaultBodyLimit::max(16 * 1024)),
+        )
         .route("/subscribe/{token}", get(site::subscribe::confirm))
         .route(
             "/unsubscribe/{token}",

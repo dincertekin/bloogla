@@ -1,4 +1,4 @@
-//! Subscribing to new posts by email: the form under each post (when it's on
+//! Subscribing to new posts by email: the form on the site (when it's on
 //! in Settings → Subscribers), the link that confirms, and unsubscribing.
 //! Sending is in `services/subscriptions.rs`.
 
@@ -21,9 +21,12 @@ use std::net::SocketAddr;
 /// People take longer than this between opening the page and subscribing.
 const MIN_SECONDS_TO_TYPE: i64 = 2;
 
-/// The form themes show under a post as `{{ subscribe_form | safe }}`. It
-/// uses the comment form's classes, so every theme already styles it.
-pub fn form(lang: Lang, post_path: &str, notice: Option<&str>) -> String {
+/// The address of the form on pages that aren't a post.
+pub const ANYWHERE: &str = "/subscribe/new";
+
+/// The form themes show as `{{ subscribe_form | safe }}`, sent to `action`.
+/// It uses the comment form's classes, so every theme already styles it.
+pub fn form(lang: Lang, action: &str, notice: Option<&str>) -> String {
     let notice = notice
         .and_then(notice_text)
         .map(|text| {
@@ -50,7 +53,7 @@ pub fn form(lang: Lang, post_path: &str, notice: Option<&str>) -> String {
         button = t("Subscribe"),
         hint = t("Unsubscribe any time."),
         opened = escape_html(&opened),
-        action = escape_html(&format!("{post_path}/subscribe")),
+        action = escape_html(action),
     )
 }
 
@@ -90,38 +93,76 @@ pub async fn submit(
         return StatusCode::NOT_FOUND.into_response();
     };
     let path = post_path(&post.slug, false);
-    let back =
-        |code: &str| Redirect::to(&format!("{path}?subscribe={code}#subscribe")).into_response();
+    match ask(&state, peer, &headers, &form).await {
+        Ok(code) => Redirect::to(&format!("{path}?subscribe={code}#subscribe")).into_response(),
+        Err(status) => status.into_response(),
+    }
+}
 
+/// POST /subscribe/new -> The same, from any other page (the home page, a
+/// category...). The answer is a short page of its own.
+pub async fn submit_anywhere(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Form(form): Form<SubscribeForm>,
+) -> Response {
+    let site = settings::load(&state.pool).await;
+    if !site.subscriptions_on {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    match ask(&state, peer, &headers, &form).await {
+        Ok(code) => {
+            let lang = site.language;
+            message_page(
+                &state,
+                StatusCode::OK,
+                lang.t("Get new posts by email"),
+                lang.t(notice_text(code).unwrap_or_default()),
+            )
+            .await
+        }
+        Err(status) => status.into_response(),
+    }
+}
+
+/// Add the address (unconfirmed) and email the link that confirms it. Gives
+/// back what to tell the reader, as a code for [`notice_text`].
+async fn ask(
+    state: &AppState,
+    peer: SocketAddr,
+    headers: &HeaderMap,
+    form: &SubscribeForm,
+) -> Result<&'static str, StatusCode> {
     // Bots: act as if it worked, keep nothing.
     let opened =
         crate::app::secrets::decrypt_sealed(&form.opened).and_then(|t| t.parse::<i64>().ok());
     let too_fast = opened.is_none_or(|t| chrono::Utc::now().timestamp() - t < MIN_SECONDS_TO_TYPE);
     if !form.website.trim().is_empty() || too_fast {
-        return back("check");
+        return Ok("check");
     }
 
     let email = form.email.trim();
     if !crate::services::subscriber_list::is_address(email) {
-        return back("invalid");
+        return Ok("invalid");
     }
-    if !super::allow_from(&state, peer, &headers) {
-        return back("slow");
+    if !super::allow_from(state, peer, headers) {
+        return Ok("slow");
     }
 
     let token = crate::app::security::random_hex(24);
     match subscribers::ask(&state.pool, email, &token).await {
         Ok(subscribers::Asked::Confirm(token)) => {
-            crate::services::subscriptions::send_confirmation(&state, email.to_string(), token);
+            crate::services::subscriptions::send_confirmation(state, email.to_string(), token);
         }
         // Said the same way, so the form doesn't tell who's subscribed.
         Ok(subscribers::Asked::AlreadyConfirmed) => {}
         Err(e) => {
             tracing::error!("Failed to save a subscriber: {e}");
-            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+            return Err(StatusCode::INTERNAL_SERVER_ERROR);
         }
     }
-    back("check")
+    Ok("check")
 }
 
 /// GET /subscribe/:token -> The link in the confirmation email.
@@ -225,6 +266,8 @@ async fn message_page_html(
         ..Post::default()
     };
     let mut context = base_context(state, &site).await;
+    // The page is about subscribing already.
+    context.insert("subscribe_form", "");
     // Personal links: search engines and the owner's code stay away.
     context.insert("seo_head", &private_head(state, &site));
     context.insert("content_html", html);

@@ -156,7 +156,7 @@ const RELATED_FROM_EACH: i64 = 50;
 
 /// Other listed posts that share the most tags and categories with `post`
 /// (which has its own loaded), the newest first among equals.
-pub async fn related(pool: &SqlitePool, post: &Post, limit: i64) -> Vec<PostLink> {
+pub async fn related(pool: &SqlitePool, post: &Post, limit: i64) -> Vec<Post> {
     let tags = post.tags.iter().map(|tag| ("post_tags", "tag_id", tag.id));
     let categories = post
         .categories
@@ -177,9 +177,9 @@ pub async fn related(pool: &SqlitePool, post: &Post, limit: i64) -> Vec<PostLink
     if sources.is_empty() {
         return Vec::new();
     }
-    let rows: Vec<(String, String)> = or_log(
-        sqlx::query_as(&format!(
-            "SELECT title, slug FROM posts
+    or_log(
+        sqlx::query_as::<_, Post>(&format!(
+            "{POST_SELECT}
              JOIN (SELECT post_id, COUNT(*) AS shared FROM ({}) GROUP BY post_id) ON post_id = id
              WHERE {LISTED_POST_FILTER} AND id != ?
              ORDER BY shared DESC, datetime(published_at) DESC, id DESC LIMIT ?",
@@ -190,13 +190,7 @@ pub async fn related(pool: &SqlitePool, post: &Post, limit: i64) -> Vec<PostLink
         .fetch_all(pool)
         .await,
         "related posts",
-    );
-    rows.into_iter()
-        .map(|(title, slug)| PostLink {
-            title,
-            url: crate::server::routes::post_path(&slug, false),
-        })
-        .collect()
+    )
 }
 
 /// Pages visitors may see, for the menu editor in Settings:

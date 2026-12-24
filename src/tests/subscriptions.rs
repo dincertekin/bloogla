@@ -286,3 +286,53 @@ async fn a_list_comes_in_from_a_file_and_goes_out_again() {
     assert_eq!(outside.location(), "/admin/login");
     assert!(!outside.body.contains("ada@"));
 }
+
+#[tokio::test]
+async fn themes_can_show_the_form_on_every_page() {
+    let mut site = site_with_subscriptions().await;
+    let form = "{{ subscribe_form | safe }}";
+    site.use_theme(&[
+        ("templates/index.html", form),
+        ("templates/post.html", form),
+        (
+            "templates/page.html",
+            "{{ content_html | safe }}{{ subscribe_form | safe }}",
+        ),
+        ("templates/tag.html", form),
+        ("templates/404.html", form),
+    ])
+    .await;
+    site.new_visitor();
+    let action = r#"action="/subscribe/new""#;
+    for page in ["/", "/archive", "/search?q=first", "/nothing-here"] {
+        assert!(site.get(page).await.body.contains(action), "{page}");
+    }
+    // A post's own form leads back to the post.
+    let post = site.get("/post/first-post").await.body;
+    assert!(post.contains(r#"action="/post/first-post/subscribe""#));
+    assert!(!post.contains(action));
+
+    let in_time = opened(10);
+    let bad = [("email", "not an address"), ("opened", in_time.as_str())];
+    let answer = site.post("/subscribe/new", &bad).await;
+    assert!(answer.body.contains("Please enter your email address."));
+
+    let good = [
+        ("email", "reader@example.com"),
+        ("opened", in_time.as_str()),
+    ];
+    let answer = site.post("/subscribe/new", &good).await;
+    assert_eq!(answer.status, StatusCode::OK);
+    assert!(answer.body.contains("open the email we just sent you"));
+    assert!(!answer.body.contains(action), "no second form");
+    let (_, confirmed) = subscriber(&site, "reader@example.com").await.unwrap();
+    assert!(!confirmed, "waits for the link in the email");
+
+    // Turned off: no form, and nothing is accepted.
+    crate::db::settings::save(&site.pool, &[("subscriptions_on", "false".into())])
+        .await
+        .unwrap();
+    assert!(!site.get("/?page=1").await.body.contains(action));
+    let refused = site.post("/subscribe/new", &good).await;
+    assert_eq!(refused.status, StatusCode::NOT_FOUND);
+}

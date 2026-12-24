@@ -94,16 +94,19 @@ marked it) and `summary` (plain text, empty when nobody wrote one). In lists,
 
 **Posts only:** `previous_post` and `next_post` (each with `title` and `url`,
 empty at the ends), `related_posts` (up to three with the same categories and
-tags, each with `title` and `url`; since 1.6), and with comments on: `comments_enabled`, `comments`,
-`comment_action` and `comment_notice` (see `comments.html` in
+tags, each with everything a post in a list has; since 1.6), `author` (who
+wrote it, with `name`, `bio` and `photo` as on an author's page; empty when
+they have no page; since 1.6), and with comments on: `comments_enabled`,
+`comments`, `comment_action` and `comment_notice` (see `comments.html` in
 [Shared parts](#shared-parts)). Each comment is followed by its replies,
 which have the name they answer in `reply_to` (since 1.6). To let readers
 reply with your own `comments.html`, send the comment's `id` as `parent_id`.
 
 **Email subscriptions:** put `{{ subscribe_form | safe }}` at the end of a
 post, before the comments. It's the "Get new posts by email" form when the
-owner turned subscriptions on (Settings → Subscribers), and empty otherwise
-(and on pages). It uses the comment form's classes plus `contact-form` and
+owner turned subscriptions on (Settings → Subscribers), and empty otherwise.
+Since 1.6 every page has it, so it also works in a footer (`layout.html`);
+show it once on a page. It uses the comment form's classes plus `contact-form` and
 `subscribe-form`, so it looks like your contact form. Added in Bloogla 1.4.
 
 **The archive:** `archive`, a list of years (newest first), each with `year`

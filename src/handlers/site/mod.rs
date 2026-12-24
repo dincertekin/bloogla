@@ -72,8 +72,13 @@ async fn base_context(state: &AppState, site: &Settings) -> tera::Context {
     context.insert("lang", site.language.code());
     context.insert("t", &site.language.theme_strings());
     context.insert("seo_head", &seo_head);
-    // Filled in on posts when subscriptions are on (see `render_post`).
-    context.insert("subscribe_form", "");
+    // Posts have their own, which leads back to the post (see `render_post`).
+    let subscribe_form = if site.subscriptions_on {
+        subscribe::form(site.language, subscribe::ANYWHERE, None)
+    } else {
+        String::new()
+    };
+    context.insert("subscribe_form", &subscribe_form);
     context
 }
 

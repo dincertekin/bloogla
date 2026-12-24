@@ -94,6 +94,9 @@ pub fn render_head(meta: &SeoMeta, site: &SiteInfo) -> String {
     }
     if meta.noindex {
         tag(r#"<meta name="robots" content="noindex">"#.to_string());
+    } else {
+        // Google may show the cover large, not only as a small square.
+        tag(r#"<meta name="robots" content="max-image-preview:large">"#.to_string());
     }
     tag(format!(
         r#"<link rel="canonical" href="{}">"#,
