@@ -1,9 +1,11 @@
-<p align="center">
+<div align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.png">
-    <img src=".github/assets/banner-light.png" alt="Bloogla: the whole blog, in one file" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/logo-dark.svg">
+    <img src="admin/static/img/logo.svg" alt="Bloogla logo" width="140">
   </picture>
-</p>
+  <h1>Bloogla</h1>
+  <p>The whole blog. In one file.</p>
+</div>
 
 <p align="center">
   <a href="https://github.com/dincertekin/bloogla/releases/latest"><img src="https://img.shields.io/github/v/release/dincertekin/bloogla?color=111827" alt="Latest release"></a>
@@ -110,7 +112,7 @@ comments and images come along, and old addresses keep working.
 
 **How do updates work?**
 Download a backup first (**Settings → Backup**). On Linux, **Settings →
-Updates → Install** checks the new version is a genuine, signed Bloogla and
+Advanced → Install** checks the new version is a genuine, signed Bloogla and
 restarts in a few seconds. With Docker, pull the new image and start the
 container again; on Windows, replace the `.exe`.
 [More](docs/running.md#updating).
